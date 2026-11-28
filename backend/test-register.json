@@ -1,0 +1,35 @@
+{
+  "role": "student",
+  "firstName": "Test",
+  "middleName": "",
+  "lastName": "Student",
+  "email": "test1@example.test",
+  "password": "testpass123",
+  "confirmPassword": "testpass123",
+  "terms": true,
+  "birthdate": "2009-04-12",
+  "gender": "female",
+  "phone": "",
+  "addressLine": "",
+  "barangay": "Del Pilar",
+  "city": "Cabadbaran City",
+  "province": "Agusan del Norte",
+  "postalCode": "8600",
+  "headline": "Grade 11 STEM student",
+  "bio": "Grade 11 STEM student preparing for college entrance exams.",
+  "school": "CSU Cabadbaran",
+  "gradeLevel": "Grade 11",
+  "course": "STEM",
+  "experienceYears": null,
+  "showPhone": false,
+  "showAddress": false,
+  "availability": [
+    { "day": "tue", "start": "18:00", "end": "20:00" },
+    { "day": "sat", "start": "09:00", "end": "11:00" }
+  ],
+  "securityQuestions": [
+    { "key": "childhood_street", "answer": "Rizal Street" },
+    { "key": "mother_maiden", "answer": "Santos" },
+    { "key": "favorite_food", "answer": "Adobo" }
+  ]
+}

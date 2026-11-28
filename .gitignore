@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+backend/uploads/
+outbox.log
+build/
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+reference/

@@ -1,0 +1,667 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/network/api_client.dart';
+import '../../core/providers.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/app_widgets.dart';
+
+const _weekdays = <String, String>{
+  'mon': 'Mon',
+  'tue': 'Tue',
+  'wed': 'Wed',
+  'thu': 'Thu',
+  'fri': 'Fri',
+  'sat': 'Sat',
+  'sun': 'Sun',
+};
+
+const _styles = <String, String>{
+  'visual': 'Visual',
+  'step_by_step': 'Step by step',
+  'discussion': 'Discussion',
+  'practice': 'Practice',
+  'real_world': 'Real world',
+  'structured': 'Structured',
+};
+
+const _goals = <String, String>{
+  'exam_prep': 'Exam prep',
+  'conceptual': 'Understanding',
+  'confidence': 'Confidence',
+  'homework': 'Homework',
+  'skill_building': 'Skills',
+  'grades': 'Grades',
+};
+
+class SearchScreen extends ConsumerStatefulWidget {
+  const SearchScreen({super.key});
+
+  @override
+  ConsumerState<SearchScreen> createState() => _SearchScreenState();
+}
+
+class _SearchScreenState extends ConsumerState<SearchScreen> {
+  final _query = TextEditingController();
+  final _price = TextEditingController();
+  final _distance = TextEditingController(text: '10');
+  final _selectedDays = <String>{};
+  final _selectedStyles = <String>{};
+  final _selectedGoals = <String>{};
+
+  List<Map<String, dynamic>> _subjects = const [];
+  List<Map<String, dynamic>> _levels = const [];
+  List<Map<String, dynamic>> _results = const [];
+  List<dynamic> _relaxedFilters = const [];
+  List<dynamic> _suggestions = const [];
+  String? _subjectId;
+  String? _level;
+  String _format = 'both';
+  String _sort = 'score';
+  bool _filtersExpanded = false;
+  bool _submitted = false;
+  bool _loadingReference = true;
+  bool _searching = false;
+  String? _error;
+  int _page = 1;
+  int _total = 0;
+  int _limit = 10;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFilters();
+  }
+
+  @override
+  void dispose() {
+    _query.dispose();
+    _price.dispose();
+    _distance.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadFilters() async {
+    try {
+      final api = ref.read(apiClientProvider);
+      final responses = await Future.wait([
+        api.get('/api/subjects'),
+        api.get('/api/levels'),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _subjects = _mapList(responses[0]['subjects']);
+        _levels = _mapList(responses[1]['levels']);
+        _loadingReference = false;
+      });
+    } on ApiFailure catch (error) {
+      if (mounted) {
+        setState(() {
+          _loadingReference = false;
+          _error = error.message;
+        });
+      }
+    }
+  }
+
+  Future<void> _search({bool append = false}) async {
+    final role = ref.read(authControllerProvider).user?.role ?? 'student';
+    final isStudent = role == 'student';
+    final path = isStudent ? '/api/search/tutors' : '/api/search/students';
+    final query = <String, Object?>{
+      'page': append ? _page + 1 : 1,
+      'limit': _limit,
+      'sort': _sort,
+    };
+    if (_query.text.trim().isNotEmpty) query['q'] = _query.text.trim();
+    if (_subjectId != null) query['subjectId'] = _subjectId;
+    if (_level != null) query['level'] = _level;
+    if (_format.isNotEmpty) query['format'] = _format;
+    final amount = num.tryParse(_price.text.trim());
+    if (amount != null && amount > 0) {
+      query[isStudent ? 'maxRateCentavos' : 'minBudgetCentavos'] =
+          (amount * 100).round();
+    }
+    final maxDistance = num.tryParse(_distance.text.trim());
+    if (maxDistance != null && maxDistance > 0) {
+      query['maxDistanceMeters'] = (maxDistance * 1000).round();
+    }
+    if (_selectedDays.isNotEmpty) {
+      query['availability'] = _selectedDays
+          .map((day) => '$day:18:00-20:00')
+          .join(',');
+    }
+    if (_selectedStyles.isNotEmpty) {
+      query['style'] = _selectedStyles.join(',');
+    }
+    if (_selectedGoals.isNotEmpty) query['goal'] = _selectedGoals.join(',');
+
+    setState(() {
+      _submitted = true;
+      _searching = true;
+      _error = null;
+      if (!append) {
+        _page = 1;
+        _results = const [];
+        _relaxedFilters = const [];
+      }
+    });
+    try {
+      final response = await ref
+          .read(apiClientProvider)
+          .get(path, queryParameters: query);
+      final found = _mapList(response['results']);
+      if (!mounted) return;
+      setState(() {
+        _results = append ? [..._results, ...found] : found;
+        _page = _intValue(response['page'], append ? _page + 1 : 1);
+        _limit = _intValue(response['limit'], _limit);
+        _total = _intValue(response['total'], found.length);
+        _relaxedFilters = response['relaxedFilters'] is List
+            ? response['relaxedFilters'] as List<dynamic>
+            : const [];
+        _suggestions = response['suggestions'] is List
+            ? response['suggestions'] as List<dynamic>
+            : const [];
+      });
+    } on ApiFailure catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } finally {
+      if (mounted) setState(() => _searching = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final role = ref.watch(authControllerProvider).user?.role ?? 'student';
+    final isStudent = role == 'student';
+    return AppPage(
+      title: isStudent ? 'Find a tutor' : 'Find a student',
+      subtitle:
+          'Search when you are ready. Results are never shown automatically.',
+      child: ListView(
+        children: [
+          TextField(
+            controller: _query,
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              labelText: 'Subject or keyword',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: IconButton(
+                tooltip: 'Show filters',
+                onPressed: () =>
+                    setState(() => _filtersExpanded = !_filtersExpanded),
+                icon: Icon(
+                  _filtersExpanded ? Icons.tune : Icons.filter_alt_outlined,
+                ),
+              ),
+            ),
+            onSubmitted: (_) => _search(),
+          ),
+          if (_filtersExpanded) ...[
+            const SizedBox(height: 14),
+            _filterControls(isStudent),
+          ],
+          const SizedBox(height: 12),
+          BusyButton(
+            label: 'Search',
+            busy: _searching,
+            onPressed: () => _search(),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            AppError(
+              _error!,
+              onRetry: _submitted ? () => _search() : _loadFilters,
+            ),
+          ],
+          if (_loadingReference)
+            const Padding(
+              padding: EdgeInsets.all(14),
+              child: LinearProgressIndicator(),
+            ),
+          if (_submitted) ...[
+            const SizedBox(height: 18),
+            if (_relaxedFilters.isNotEmpty) _relaxedNotice(),
+            if (!_searching && _error == null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Text('$_total matches'),
+              ),
+            if (_results.isEmpty && !_searching && _error == null)
+              const AppEmpty(
+                title: 'No matches yet',
+                message: 'Try a broader subject, format, budget, or distance.',
+              ),
+            for (final item in _results) _resultCard(item),
+            if (_results.length < _total)
+              OutlinedButton(
+                onPressed: _searching ? null : () => _search(append: true),
+                child: const Text('Load more'),
+              ),
+          ] else ...[
+            const SizedBox(height: 22),
+            const AppEmpty(
+              title: 'Your next match starts here',
+              message: 'Add a subject or keyword, choose filters if you like, and tap Search.',
+              icon: Icons.auto_awesome_outlined,
+            ),
+          ],
+          if (_suggestions.isNotEmpty && _submitted)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(
+                'Try: ${_suggestions.join(' · ')}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          const SizedBox(height: 22),
+        ],
+      ),
+    );
+  }
+
+  Widget _filterControls(bool isStudent) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_loadingReference) const LinearProgressIndicator(),
+        DropdownButtonFormField<String>(
+          initialValue: _subjectId,
+          decoration: const InputDecoration(labelText: 'Subject'),
+          items: [
+            const DropdownMenuItem(value: null, child: Text('Any subject')),
+            for (final subject in _subjects)
+              DropdownMenuItem(
+                value: subject['id']?.toString(),
+                child: Text(subject['name']?.toString() ?? ''),
+              ),
+          ],
+          onChanged: (value) => setState(() => _subjectId = value),
+        ),
+        const SizedBox(height: 10),
+        DropdownButtonFormField<String>(
+          initialValue: _level,
+          decoration: const InputDecoration(labelText: 'Level'),
+          items: [
+            const DropdownMenuItem(value: null, child: Text('Any level')),
+            for (final level in _levels)
+              DropdownMenuItem(
+                value: level['id']?.toString(),
+                child: Text(level['label']?.toString() ?? ''),
+              ),
+          ],
+          onChanged: (value) => setState(() => _level = value),
+        ),
+        const SizedBox(height: 10),
+        DropdownButtonFormField<String>(
+          initialValue: _format,
+          decoration: const InputDecoration(labelText: 'Format'),
+          items: const [
+            DropdownMenuItem(value: 'both', child: Text('Any format')),
+            DropdownMenuItem(value: 'online', child: Text('Online')),
+            DropdownMenuItem(value: 'in_person', child: Text('In person')),
+          ],
+          onChanged: (value) => setState(() => _format = value ?? 'both'),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _price,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(
+            labelText: isStudent
+                ? 'Maximum hourly budget (PHP)'
+                : 'Minimum hourly budget (PHP)',
+            prefixText: '₱ ',
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _distance,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(
+            labelText: 'Maximum distance (km)',
+            suffixText: 'km',
+          ),
+        ),
+        const SizedBox(height: 14),
+        Text('Available days', style: Theme.of(context).textTheme.titleMedium),
+        Wrap(
+          spacing: 6,
+          children: [
+            for (final day in _weekdays.entries)
+              FilterChip(
+                label: Text(day.value),
+                selected: _selectedDays.contains(day.key),
+                onSelected: (selected) => setState(() {
+                  if (selected) {
+                    _selectedDays.add(day.key);
+                  } else {
+                    _selectedDays.remove(day.key);
+                  }
+                }),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        _tagFilters('Learning styles', _styles, _selectedStyles),
+        const SizedBox(height: 8),
+        _tagFilters('Goals', _goals, _selectedGoals),
+        const SizedBox(height: 10),
+        DropdownButtonFormField<String>(
+          initialValue: _sort,
+          decoration: const InputDecoration(labelText: 'Sort by'),
+          items: [
+            const DropdownMenuItem(value: 'score', child: Text('Best match')),
+            const DropdownMenuItem(value: 'distance', child: Text('Nearest')),
+            DropdownMenuItem(
+              value: isStudent ? 'rate' : 'budget',
+              child: Text(isStudent ? 'Lowest rate' : 'Highest budget'),
+            ),
+          ],
+          onChanged: (value) => setState(() => _sort = value ?? 'score'),
+        ),
+      ],
+    );
+  }
+
+  Widget _tagFilters(
+    String title,
+    Map<String, String> options,
+    Set<String> selected,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: Theme.of(context).textTheme.titleMedium),
+        Wrap(
+          spacing: 6,
+          children: [
+            for (final item in options.entries)
+              FilterChip(
+                label: Text(item.value),
+                selected: selected.contains(item.key),
+                onSelected: (value) => setState(() {
+                  if (value) {
+                    selected.add(item.key);
+                  } else {
+                    selected.remove(item.key);
+                  }
+                }),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _relaxedNotice() {
+    final labels = _relaxedFilters.map((filter) {
+      if (filter is Map) {
+        return filter['label']?.toString() ??
+            filter['filter']?.toString() ??
+            filter['name']?.toString() ??
+            'a filter';
+      }
+      return filter.toString();
+    }).toList();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.orange.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Text(
+        'We widened ${labels.join(', ')} to show more possible matches.',
+        style: const TextStyle(color: AppColors.ink),
+      ),
+    );
+  }
+
+  Widget _resultCard(Map<String, dynamic> item) {
+    final profile = _map(item['profile']);
+    final match = _map(item['match']);
+    final name = profile['name']?.toString() ?? 'TutorMatch member';
+    final role = profile['role']?.toString() ?? 'member';
+    final subjects = _mapList(profile['subjects']);
+    final overlap = match['availabilityOverlap'] ?? match['overlap'];
+    final reasons = _mapList(match['reasons']);
+    final warnings = match['warnings'] is List
+        ? match['warnings'] as List<dynamic>
+        : const <dynamic>[];
+    final breakdown = _map(match['breakdown']);
+    final bands = match['band']?.toString() ?? 'match';
+    final score = match['score']?.toString() ?? '—';
+    final photo = profile['photoUrl']?.toString();
+    final id = profile['id'];
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: id == null ? null : () => context.go('/app/profile/$id'),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  _Avatar(photoUrl: photo, name: name),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        Text(
+                          profile['headline']?.toString() ?? role,
+                          style: Theme.of(context).textTheme.bodySmall,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Column(
+                    children: [
+                      Text(
+                        '$score%',
+                        style: const TextStyle(
+                          color: AppColors.orange,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(bands, style: Theme.of(context).textTheme.bodySmall),
+                    ],
+                  ),
+                ],
+              ),
+              if (subjects.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final subject in subjects.take(4))
+                      Chip(
+                        label: Text(
+                          '${subject['name'] ?? subject['id']}'
+                          '${subject['level'] == null ? '' : ' · ${subject['level']}'}',
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  const Icon(Icons.location_on_outlined, size: 17),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      _barangay(profile),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                  const Icon(Icons.schedule, size: 16),
+                  const SizedBox(width: 4),
+                  Text(
+                    '${_listLength(overlap)} shared',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+              if (reasons.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                for (final reason in reasons.take(3))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.check_circle_outline,
+                          size: 16,
+                          color: AppColors.success,
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            reason['label']?.toString() ?? '',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+              if (warnings.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                for (final warning in warnings)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.info_outline,
+                          size: 16,
+                          color: AppColors.orange,
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            warning is Map
+                                ? (warning['label'] ??
+                                          warning['message'] ??
+                                          warning['text'] ??
+                                          '')
+                                      .toString()
+                                : warning.toString(),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+              if (breakdown.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    for (final factor in breakdown.entries)
+                      Chip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(
+                          '${_titleCase(factor.key)} '
+                          '${_scorePercent(factor.value)}',
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: id == null
+                    ? null
+                    : () => context.go('/app/profile/$id'),
+                child: const Text('View profile'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  static String _barangay(Map<String, dynamic> profile) {
+    final area = _map(profile['area']);
+    final barangay = area['barangay']?.toString();
+    final city = area['city']?.toString();
+    if (barangay == null || barangay.isEmpty) return 'Location not shared';
+    return city == null || city.isEmpty ? barangay : '$barangay, $city';
+  }
+}
+
+class _Avatar extends StatelessWidget {
+  const _Avatar({required this.photoUrl, required this.name});
+
+  final String? photoUrl;
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = photoUrl;
+    final api = ProviderScope.containerOf(context).read(apiClientProvider);
+    return CircleAvatar(
+      radius: 25,
+      backgroundColor: AppColors.creamBorder,
+      backgroundImage: url == null || url.isEmpty
+          ? null
+          : NetworkImage(api.resolveMediaUrl(url)),
+      child: url == null || url.isEmpty
+          ? Text(
+              name.isEmpty ? '?' : name.characters.first.toUpperCase(),
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            )
+          : null,
+    );
+  }
+}
+
+Map<String, dynamic> _map(Object? value) {
+  if (value is! Map) return const {};
+  return {for (final entry in value.entries) entry.key.toString(): entry.value};
+}
+
+List<Map<String, dynamic>> _mapList(Object? value) {
+  if (value is! List) return const [];
+  return [
+    for (final item in value)
+      if (item is Map) _map(item),
+  ];
+}
+
+int _intValue(Object? value, int fallback) =>
+    value is int ? value : int.tryParse('$value') ?? fallback;
+
+int _listLength(Object? value) => value is List ? value.length : 0;
+
+String _scorePercent(Object? value) {
+  if (value is! num) return value?.toString() ?? '';
+  final percent = value <= 1 ? value * 100 : value;
+  return '${percent.round()}%';
+}
+
+String _titleCase(String value) => value
+    .replaceAll(RegExp(r'([A-Z])'), r' $1')
+    .replaceAll('_', ' ')
+    .split(' ')
+    .where((word) => word.isNotEmpty)
+    .map((word) => '${word[0].toUpperCase()}${word.substring(1)}')
+    .join(' ');
