@@ -183,7 +183,7 @@ class _RequestsScreenState extends ConsumerState<RequestsScreen> {
             Row(
               children: [
                 CircleAvatar(
-                  backgroundColor: AppColors.creamBorder,
+                  backgroundColor: context.appPalette.creamBorder,
                   child: Text(name.substring(0, 1).toUpperCase()),
                 ),
                 const SizedBox(width: 11),
@@ -277,10 +277,10 @@ class _StatusPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = status == 'accepted'
-        ? AppColors.success
+        ? context.appPalette.success
         : status == 'pending'
         ? AppColors.orange
-        : AppColors.muted;
+        : context.appPalette.muted;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(

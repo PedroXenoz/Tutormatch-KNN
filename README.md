@@ -1,158 +1,149 @@
-# TutorMatch
+# TutorMatch A.I.
 
-TutorMatch is an Android Flutter app backed by a Dart Frog API and PostgreSQL.
-The backend and database stay on the Windows host; the Android emulator talks
-to the backend over HTTP at `10.0.2.2`.
+TutorMatch is a tutor-student matching application. The active stack is the
+Flutter client in [`app/`](app/), a Python Flask API in
+[`backend_flask/`](backend_flask/), and PostgreSQL.
 
-## Requirements
+The original Dart backend in [`backend/`](backend/) and source materials in
+[`reference/`](reference/) are retained as references. The PostgreSQL schema
+in `backend/migrations` is authoritative and is not changed by the Flask port.
 
-- Windows 11, Flutter 3.47.8 stable, Android Studio, and Android SDK 36.
-- The running Android emulator `emulator-5554` (Medium_Phone_API_37.0).
-- A local PostgreSQL server. The setup in this workspace has PostgreSQL 18
-  installed; the app schema uses PostgreSQL-compatible SQL and the migration
-  plan targets PostgreSQL 16 or newer.
-- Dart Frog CLI available on `PATH`.
-- No Docker is required. Do not enable or use Flutter desktop or web targets.
+## How to run the full system
 
-## 1. Create the databases and app role
+Run the database, Flask API, and Flutter app in that order. Keep the database
+and API running while using the app.
 
-From the repository root, run the setup SQL as the PostgreSQL administrator.
-Supply the app-role password locally at the prompt; do not put it in this
-README, source control, or the Flutter app.
+### Install the prerequisites
 
-```powershell
-cd C:\Users\John Russel\Desktop\TutorMatch_Flutter
-& "C:\Program Files\PostgreSQL\18\bin\psql.exe" `
-  -U postgres `
-  -v app_password="<enter the tutormatch_app password locally>" `
-  -f backend\scripts\setup_postgres.sql
-```
+- **Database:** PostgreSQL 18 or newer. pgAdmin is optional; the setup guide
+  also uses the PostgreSQL command-line tools.
+- **API:** Python 3.11 or newer.
+- **Flutter app:** Flutter SDK, which includes Dart. Install Chrome to run the
+  web app, or Android Studio and the Android SDK to use an Android emulator.
+- **Editor:** Visual Studio Code is recommended.
 
-The script creates `tutormatch`, `tutormatch_test`, and the least-privilege
-`tutormatch_app` role. It is safe to rerun.
+### Open the project in VS Code
 
-## 2. Configure backend environment
-
-Copy `backend\.env.example` to `backend\.env`. Keep the credentials in that
-local, gitignored file and set the blank password values locally:
-
-- `DB_NAME=tutormatch`, `DB_USER=tutormatch_app`,
-  `DB_PASSWORD=<the app-role password>`, `DB_SSLMODE=disable` for local runtime.
-- `MIGRATE_DB_USER=postgres` and `MIGRATE_DB_PASSWORD=<the PostgreSQL
-  administrator password>` for migrations only.
-- `TEST_DB_NAME=tutormatch_test`, `TEST_DB_USER=tutormatch_app`,
-  `TEST_DB_PASSWORD=<the app-role password>`, and
-  `TEST_DB_SSLMODE=disable` for tests.
-- Keep `HOST=0.0.0.0` and `PORT=8080`.
-- Keep the generated `JWT_SECRET`, `OTP_PEPPER`, and related secrets from your
-  existing `.env`; do not copy them into the app or share them.
-- `MAIL_DEV_MODE=true` prints OTP/reset information to the backend console and
-  appends it to `backend\outbox.log`. SMTP is optional.
-
-Never substitute the migration credentials for runtime or test credentials.
-The migration runner restricts its `--db` option to `tutormatch` and
-`tutormatch_test`.
-
-## 3. Apply migrations
-
-In PowerShell:
+Open the repository folder in VS Code from PowerShell:
 
 ```powershell
-cd C:\Users\John Russel\Desktop\TutorMatch_Flutter\backend
-dart run bin\migrate.dart
+code C:\Users\pedro\Documents\tutormatch_ai
 ```
 
-To initialize the test database as well, run:
+In VS Code, open an integrated terminal with **Terminal > New Terminal**
+(`Ctrl+Shift+backtick`). Use a separate terminal for each service so the database,
+API, and app can stay running at the same time. The commands below assume the
+repository is at `C:\Users\pedro\Documents\tutormatch_ai`; adjust the path if
+you keep it elsewhere.
+
+### 1. PostgreSQL database
+
+1. Install PostgreSQL if needed and make sure its local server is running.
+2. Create the `tutormatch` and `tutormatch_test` databases and the
+   `tutormatch_app` role, then apply the existing schema migrations.
+   Follow the [PostgreSQL setup and migration guide](backend/README.md), which
+   uses [`backend/scripts/setup_postgres.sql`](backend/scripts/setup_postgres.sql)
+   and the authoritative migrations in `backend/migrations`.
+3. After configuring the migration credentials described in that guide, run
+   the migration command from a VS Code terminal:
+
+   ```powershell
+   Set-Location C:\Users\pedro\Documents\tutormatch_ai\backend
+   dart run bin\migrate.dart
+   ```
+
+   To initialize the test database too, run
+   `dart run bin\migrate.dart --db tutormatch_test`. These Dart commands only
+   apply the schema; do not start the Dart backend. The running API is Flask.
+
+Keep database passwords in local configuration only. Do not put them in this
+README, Flutter settings, or chat.
+
+### 2. Flask API
+
+In a new VS Code terminal, install the Python dependencies and create the
+local configuration file (do this once):
 
 ```powershell
-dart run bin\migrate.dart --db tutormatch_test
+Set-Location C:\Users\pedro\Documents\tutormatch_ai\backend_flask
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+py -m pip install -r requirements.txt
+Copy-Item .env.example .env
 ```
 
-The migration runner reads `MIGRATE_DB_USER` and `MIGRATE_DB_PASSWORD`.
-Running either command again is safe; it reports that no migrations are
-pending.
+Open `backend_flask\.env` in VS Code and set `DB_PASSWORD` for the
+`tutormatch_app` PostgreSQL role. Keep `DB_NAME=tutormatch`. Set unique local
+values for `JWT_SECRET` and `OTP_PEPPER`; the `.env.example` file explains
+how. Do not share or commit `.env`.
 
-## 4. Seed demo accounts
+To enable login reCAPTCHA v2 on Web and Android, set both
+`RECAPTCHA_SITE_KEY` and `RECAPTCHA_SECRET_KEY` in `backend_flask\.env`.
+Configure the Google key for the `localhost` domain. The site key may be
+public, but keep the secret only in the Flask environment. If both are blank,
+the app clearly indicates that verification is disabled while server-side
+login rate limits and lockouts remain active.
 
-From `backend`:
+Start the API in that terminal:
 
 ```powershell
-dart run bin\seed_demo.dart
+py app.py
 ```
 
-The seeder is idempotent and creates four tutors and four students from the
-read-only reference fixture. Demo emails end in `@example.test`; the password
-is `demo1234`. To reset only demo-domain accounts while preserving
-`test1@example.test`:
-
-```powershell
-dart run bin\seed_demo.dart --reset
-```
-
-## 5. Run backend and tests
-
-Start the backend in its own PowerShell window; it binds to all host
-interfaces:
-
-```powershell
-cd C:\Users\John Russel\Desktop\TutorMatch_Flutter\backend
-dart_frog dev --hostname 0.0.0.0 --port 8080
-```
-
-Confirm it responds from another terminal:
+The API listens on port `8080`. Check it from another terminal:
 
 ```powershell
 curl.exe http://127.0.0.1:8080/health
 ```
 
-Run backend validation from the `backend` directory:
+A healthy response is `{"ok":true}`. For the full API setup, email behavior,
+and test instructions, see the [Flask API guide](backend_flask/README.md).
+
+### 3. Flutter app
+
+In another VS Code terminal:
 
 ```powershell
-dart analyze
-dart test
+Set-Location C:\Users\pedro\Documents\tutormatch_ai\app
+flutter pub get
 ```
 
-Plain `dart test` discovers the complete suite. Database-backed tests use
-`tutormatch_test`, with `TEST_DB_USER=tutormatch_app` and the local app-role
-password in `TEST_DB_PASSWORD`; they do not use `tutormatch`.
-
-## 6. Run on the Android emulator
-
-Keep PostgreSQL and the backend running on the PC. In a separate PowerShell
-window:
+Run in Chrome:
 
 ```powershell
-cd C:\Users\John Russel\Desktop\TutorMatch_Flutter\app
-flutter analyze
-flutter run -d emulator-5554 --dart-define=API_BASE_URL=http://10.0.2.2:8080
+flutter run -d chrome --web-port 80
 ```
 
-`API_BASE_URL` is configurable with `--dart-define`; the default is
-`http://10.0.2.2:8080` for the Android emulator. A physical Android device
-must use the PC's reachable LAN IP instead. The app has no database
-credentials. Internet permission is present, and cleartext HTTP is allowed
-only by the Android debug manifest; release builds do not enable cleartext.
+Port 80 keeps the browser origin at `http://localhost`, which the API allows
+through CORS. Make sure that port is free. Or, with an Android emulator
+already running:
 
-## Manual app walkthrough
+```powershell
+flutter devices
+flutter run -d emulator-5554
+```
 
-1. Sign in as `ana@example.test` with the demo password `demo1234`.
-2. Search explicitly for a subject, inspect the match score/reasons, and open
-   a profile.
-3. Send a request with an introduction.
-4. Sign out and sign in as a demo tutor such as `maria@example.test`.
-5. Accept the request from **Requests**, open the new conversation, exchange
-   messages, and mark the latest messages read.
-6. Propose a session and test its accept/decline/reschedule/cancel/complete
-   actions using the appropriate participant account.
-7. Check **Alerts** for notifications. From profile/chat safety options, test
-   report, report-and-block, unblock, and the blocked-account list.
+Use the device ID shown by `flutter devices` if it differs. The browser build
+uses `http://localhost:8080`; the Android emulator build uses
+`http://10.0.2.2:8080` to reach the API on the host computer. The Flutter app
+does not need database credentials. Keep PostgreSQL and the Flask API running
+while using it.
 
-## Current gaps versus the original
+### Optional: load demo accounts
 
-- reCAPTCHA is intentionally omitted; account lockouts and IP/account rate
-  limits remain the approved capstone alternative.
-- Notifications are in-app only; there is no push-delivery service.
-- Voice/video calls, chat attachments, saved profiles, reviews, and tutor
-  verification remain excluded from this V1 scope.
-- Development password-reset tokens are delivered through the backend
-  console/outbox; production SMTP delivery must be configured separately.
+After the database migrations are applied, run this from a separate terminal
+to create or reset the fictional demo accounts:
+
+```powershell
+Set-Location C:\Users\pedro\Documents\tutormatch_ai\backend_flask
+py seed_demo.py --reset
+```
+
+The demo password is `demo1234`. The `@example.test` addresses cannot receive
+email; development OTP messages are available in the Flask outbox.
+
+## Project status
+
+Phase-by-phase migration progress and verification results are tracked in
+[`FLASK_PORT_PLAN.md`](FLASK_PORT_PLAN.md). Do not copy secrets into this
+README, the Flutter app, or source control.

@@ -183,7 +183,7 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
           children: [
             CircleAvatar(
               radius: 38,
-              backgroundColor: AppColors.creamBorder,
+              backgroundColor: context.appPalette.creamBorder,
               backgroundImage: photo == null || photo.isEmpty
                   ? null
                   : NetworkImage(api.resolveMediaUrl(photo)),
@@ -202,12 +202,12 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   if (profile['verified'] == true)
-                    const Row(
+                    Row(
                       children: [
                         Icon(
                           Icons.verified,
                           size: 16,
-                          color: AppColors.success,
+                          color: context.appPalette.success,
                         ),
                         SizedBox(width: 4),
                         Text('Verified'),
@@ -446,7 +446,7 @@ class _OwnerHeader extends ConsumerWidget {
       children: [
         CircleAvatar(
           radius: 34,
-          backgroundColor: AppColors.creamBorder,
+          backgroundColor: context.appPalette.creamBorder,
           backgroundImage: photo == null || photo.isEmpty
               ? null
               : NetworkImage(
@@ -563,7 +563,7 @@ class _RequestSheetState extends ConsumerState<_RequestSheet> {
             ),
             const SizedBox(height: 14),
             if (_error != null)
-              Text(_error!, style: const TextStyle(color: AppColors.error)),
+              Text(_error!, style: TextStyle(color: context.appPalette.error)),
             DropdownButtonFormField<String>(
               initialValue: _subjectId,
               decoration: const InputDecoration(labelText: 'Subject'),
@@ -609,7 +609,7 @@ class _FactRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         children: [
-          Icon(icon, size: 19, color: AppColors.muted),
+          Icon(icon, size: 19, color: context.appPalette.muted),
           const SizedBox(width: 10),
           Expanded(child: Text(text)),
         ],

@@ -345,12 +345,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 if (readOnly)
                   Container(
                     width: double.infinity,
-                    color: AppColors.error.withValues(alpha: 0.08),
+                    color: context.appPalette.error.withValues(alpha: 0.08),
                     padding: const EdgeInsets.all(12),
-                    child: const Text(
+                    child: Text(
                       'This conversation is locked. New messages are unavailable.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: AppColors.error),
+                      style: TextStyle(color: context.appPalette.error),
                     ),
                   ),
                 if (_error != null)
@@ -358,7 +358,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     child: Text(
                       _error!,
-                      style: const TextStyle(color: AppColors.error),
+                      style: TextStyle(color: context.appPalette.error),
                     ),
                   ),
                 if (latestSession.isNotEmpty)
@@ -410,7 +410,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
             decoration: BoxDecoration(
-              color: AppColors.creamBorder.withValues(alpha: 0.7),
+              color: context.appPalette.creamBorder.withValues(alpha: 0.7),
               borderRadius: BorderRadius.circular(20),
             ),
             child: Text(
@@ -431,9 +431,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         margin: const EdgeInsets.only(bottom: 8),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: isMine ? AppColors.ink : AppColors.creamSoft,
+          color: isMine ? context.appPalette.ink : context.appPalette.creamSoft,
           borderRadius: BorderRadius.circular(18),
-          border: isMine ? null : Border.all(color: AppColors.creamBorder),
+          border: isMine
+              ? null
+              : Border.all(color: context.appPalette.creamBorder),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.end,
@@ -442,7 +444,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               alignment: Alignment.centerLeft,
               child: Text(
                 message['body']?.toString() ?? '',
-                style: TextStyle(color: isMine ? Colors.white : AppColors.ink),
+                style: TextStyle(
+                  color: isMine
+                      ? context.appPalette.cream
+                      : context.appPalette.ink,
+                ),
               ),
             ),
             const SizedBox(height: 4),
@@ -450,7 +456,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               '${_clockTime(message['createdAt'])}'
               '${isMine && message['readAt'] != null ? ' · Read' : ''}',
               style: TextStyle(
-                color: isMine ? Colors.white70 : AppColors.muted,
+                color: isMine
+                    ? context.appPalette.cream.withValues(alpha: 0.7)
+                    : context.appPalette.muted,
                 fontSize: 11,
               ),
             ),
@@ -974,7 +982,7 @@ class _Avatar extends ConsumerWidget {
         ? null
         : ref.read(apiClientProvider).resolveMediaUrl(photo);
     return CircleAvatar(
-      backgroundColor: AppColors.creamBorder,
+      backgroundColor: context.appPalette.creamBorder,
       backgroundImage: uri == null ? null : NetworkImage(uri),
       child: uri == null ? Text(name.substring(0, 1).toUpperCase()) : null,
     );

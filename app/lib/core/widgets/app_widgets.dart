@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../providers.dart';
 import '../theme/app_theme.dart';
+import '../theme/theme_mode_toggle.dart';
 
 class AppPage extends StatelessWidget {
   const AppPage({
@@ -23,25 +24,101 @@ class AppPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).width < 1024;
+    final headerActions = <Widget>[
+      ...?actions,
+      const ThemeModeToggleButton(compact: true),
+    ];
     return Scaffold(
-      appBar: AppBar(
-        title: Text(title),
-        actions: [...?actions, const AppSignOutMenuAction()],
-      ),
       floatingActionButton: floatingActionButton,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (subtitle != null) ...[
-                Text(subtitle!, style: Theme.of(context).textTheme.bodySmall),
-                const SizedBox(height: 16),
-              ],
-              Expanded(child: child),
-            ],
-          ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final narrow = constraints.maxWidth < 600;
+            final titleStyle = Theme.of(context).textTheme.headlineMedium
+                ?.copyWith(fontSize: compact ? 31 : 38, height: 1.08);
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                narrow
+                    ? 18
+                    : compact
+                    ? 24
+                    : 40,
+                compact ? 18 : 32,
+                narrow
+                    ? 18
+                    : compact
+                    ? 24
+                    : 40,
+                compact ? 16 : 28,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (narrow) ...[
+                    Text(title, style: titleStyle),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        subtitle!,
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(fontSize: 13),
+                      ),
+                    ],
+                    if (headerActions.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Wrap(spacing: 8, children: headerActions),
+                      ),
+                    ],
+                  ] else
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(title, style: titleStyle),
+                              if (subtitle != null) ...[
+                                const SizedBox(height: 6),
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 760,
+                                  ),
+                                  child: Text(
+                                    subtitle!,
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(fontSize: 13),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        if (headerActions.isNotEmpty)
+                          ...headerActions.map(
+                            (action) => Padding(
+                              padding: const EdgeInsets.only(left: 8),
+                              child: action,
+                            ),
+                          ),
+                      ],
+                    ),
+                  SizedBox(height: compact ? 20 : 28),
+                  Expanded(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1180),
+                        child: SizedBox(width: double.infinity, child: child),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
       ),
     );
@@ -150,10 +227,10 @@ class AppError extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
+            Icon(
               Icons.cloud_off_outlined,
               size: 36,
-              color: AppColors.muted,
+              color: context.appPalette.muted,
             ),
             const SizedBox(height: 12),
             Text(message, textAlign: TextAlign.center),
@@ -191,7 +268,7 @@ class AppEmpty extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 42, color: AppColors.muted),
+            Icon(icon, size: 42, color: context.appPalette.muted),
             const SizedBox(height: 12),
             Text(title, style: Theme.of(context).textTheme.titleLarge),
             if (message != null) ...[

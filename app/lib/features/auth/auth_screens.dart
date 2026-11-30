@@ -5,7 +5,9 @@ import 'package:go_router/go_router.dart';
 import '../../core/network/api_client.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/theme_mode_toggle.dart';
 import '../../core/widgets/app_widgets.dart';
+import 'recaptcha_challenge.dart';
 
 const _questionBank = <Map<String, String>>[
   {
@@ -29,56 +31,6 @@ const _questionBank = <Map<String, String>>[
   },
 ];
 
-class LandingScreen extends StatelessWidget {
-  const LandingScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(28),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const _BrandMark(),
-                const SizedBox(height: 52),
-                Text(
-                  'Learn better,\ntogether.',
-                  style: Theme.of(context).textTheme.headlineMedium
-                      ?.copyWith(fontSize: 43, height: 1.04),
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  'Find a tutor who fits your goals, schedule, and learning style.',
-                  style: Theme.of(context).textTheme.bodyLarge
-                      ?.copyWith(color: AppColors.muted, height: 1.55),
-                ),
-                const SizedBox(height: 32),
-                FilledButton(
-                  onPressed: () => context.go('/signup'),
-                  child: const Text('Create an account'),
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton(
-                  onPressed: () => context.go('/login'),
-                  child: const Text('I already have an account'),
-                ),
-                const SizedBox(height: 22),
-                Text(
-                  'A safe, supportive space for students and tutors.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
@@ -92,7 +44,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _password = TextEditingController();
   bool _remember = true;
   bool _showPassword = false;
+  bool _captchaConfigLoading = true;
+  bool _captchaEnabled = false;
+  String _captchaSiteKey = '';
+  String? _captchaConfigError;
+  String? _captchaError;
+  String? _captchaToken;
+  int _captchaResetVersion = 0;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCaptchaConfig();
+  }
 
   @override
   void dispose() {
@@ -101,8 +66,177 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     super.dispose();
   }
 
+  Future<void> _loadCaptchaConfig() async {
+    setState(() {
+      _captchaConfigLoading = true;
+      _captchaConfigError = null;
+    });
+    try {
+      final response = await ref
+          .read(apiClientProvider)
+          .get('/api/public-config');
+      if (!mounted) return;
+      setState(() {
+        _captchaEnabled = response['recaptchaEnabled'] == true;
+        _captchaSiteKey = response['recaptchaSiteKey']?.toString() ?? '';
+        _captchaConfigLoading = false;
+        _captchaToken = null;
+        _captchaError = null;
+      });
+    } on ApiFailure catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _captchaConfigLoading = false;
+        _captchaConfigError = error.message;
+      });
+    }
+  }
+
+  void _onCaptchaToken(String? token) {
+    if (!mounted) return;
+    setState(() {
+      _captchaToken = token;
+      _captchaError = null;
+      _error = null;
+    });
+  }
+
+  void _onCaptchaError(String message) {
+    if (!mounted) return;
+    setState(() {
+      _captchaToken = null;
+      _captchaError = message;
+    });
+  }
+
+  Widget _captchaPanel(BuildContext context) {
+    final theme = Theme.of(context);
+    final borderColor = theme.colorScheme.outlineVariant;
+    final content = _captchaConfigLoading
+        ? const Row(
+            children: [
+              SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              SizedBox(width: 12),
+              Expanded(child: Text('Preparing the security check…')),
+            ],
+          )
+        : _captchaConfigError != null
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Could not load login security settings.'),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: _loadCaptchaConfig,
+                  child: const Text('Retry'),
+                ),
+              ),
+            ],
+          )
+        : !_captchaEnabled
+        ? const Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.shield_outlined, size: 20),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Human verification is not configured on this server. '
+                  'Login rate limits and lockouts remain active.',
+                ),
+              ),
+            ],
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.verified_user_outlined, size: 20),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Security verification',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              RecaptchaChallenge(
+                siteKey: _captchaSiteKey,
+                resetVersion: _captchaResetVersion,
+                onToken: _onCaptchaToken,
+                onError: _onCaptchaError,
+              ),
+              if (_captchaToken != null)
+                const Row(
+                  children: [
+                    Icon(Icons.check_circle, color: Colors.green, size: 18),
+                    SizedBox(width: 8),
+                    Text('Verification complete'),
+                  ],
+                )
+              else
+                Text(
+                  _captchaError ?? 'Complete the “I’m not a robot” check.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: _captchaError == null
+                        ? theme.colorScheme.onSurfaceVariant
+                        : theme.colorScheme.error,
+                  ),
+                ),
+              if (_captchaError != null)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () {
+                      setState(() {
+                        _captchaError = null;
+                        _captchaResetVersion++;
+                      });
+                    },
+                    child: const Text('Retry check'),
+                  ),
+                ),
+            ],
+          );
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(
+          alpha: 0.35,
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderColor),
+      ),
+      child: content,
+    );
+  }
+
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    if (_captchaConfigLoading) {
+      setState(() => _error = 'Please wait for the security check to load.');
+      return;
+    }
+    if (_captchaConfigError != null) {
+      setState(() {
+        _error = 'Retry loading the login security settings before signing in.';
+      });
+      return;
+    }
+    if (_captchaEnabled && _captchaToken == null) {
+      setState(() => _error = 'Please complete the security verification.');
+      return;
+    }
     setState(() => _error = null);
     try {
       await ref
@@ -111,11 +245,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             email: _email.text,
             password: _password.text,
             remember: _remember,
+            captchaToken: _captchaToken,
           );
     } on ApiFailure catch (error) {
       setState(() => _error = error.message);
     } on FormatException catch (error) {
       setState(() => _error = error.message);
+    } finally {
+      if (mounted && _captchaEnabled) {
+        setState(() {
+          _captchaToken = null;
+          _captchaResetVersion++;
+        });
+      }
     }
   }
 
@@ -125,8 +267,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     return _AuthLayout(
       title: 'Welcome back',
       description: 'Sign in to continue your learning journey.',
-      footer: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
+      footer: Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 4,
         children: [
           const Text('New to TutorMatch?'),
           TextButton(
@@ -157,26 +302,34 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               decoration: InputDecoration(
                 labelText: 'Password',
                 suffixIcon: IconButton(
+                  tooltip: _showPassword ? 'Hide password' : 'Show password',
                   onPressed: () =>
                       setState(() => _showPassword = !_showPassword),
-                  icon: Icon(
-                    _showPassword ? Icons.visibility_off : Icons.visibility,
-                  ),
+                  icon: _PasswordVisibilityIcon(visible: _showPassword),
                 ),
               ),
               validator: _requiredValidator,
               onFieldSubmitted: (_) => _submit(),
             ),
+            const SizedBox(height: 16),
+            _captchaPanel(context),
             const SizedBox(height: 4),
-            Row(
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
               children: [
-                Checkbox(
-                  value: _remember,
-                  onChanged: (value) =>
-                      setState(() => _remember = value ?? false),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Checkbox(
+                      value: _remember,
+                      onChanged: (value) =>
+                          setState(() => _remember = value ?? false),
+                    ),
+                    const Text('Keep me signed in'),
+                  ],
                 ),
-                const Text('Keep me signed in'),
-                const Spacer(),
                 TextButton(
                   onPressed: () => context.go('/forgot-password'),
                   child: const Text('Forgot password?'),
@@ -184,7 +337,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ],
             ),
             const SizedBox(height: 12),
-            BusyButton(label: 'Sign in', busy: auth.busy, onPressed: _submit),
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 320),
+                child: BusyButton(
+                  label: 'Sign in',
+                  busy: auth.busy,
+                  onPressed: _submit,
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -193,7 +355,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 }
 
 class SignupScreen extends ConsumerStatefulWidget {
-  const SignupScreen({super.key});
+  const SignupScreen({this.initialRole = 'student', super.key});
+
+  final String initialRole;
 
   @override
   ConsumerState<SignupScreen> createState() => _SignupScreenState();
@@ -220,7 +384,10 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   final _answer3 = TextEditingController();
 
   int _step = 0;
-  String _role = 'student';
+  int _stepDirection = 1;
+  late String _role;
+  bool _showPassword = false;
+  bool _showConfirmPassword = false;
   String _gender = 'prefer_not_to_say';
   String _day = 'tue';
   String _question1 = 'childhood_street';
@@ -229,6 +396,12 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   bool _terms = false;
   bool _busy = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _role = widget.initialRole == 'tutor' ? 'tutor' : 'student';
+  }
 
   @override
   void dispose() {
@@ -269,6 +442,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
     } else {
       setState(() {
         _error = null;
+        _stepDirection = 1;
         _step++;
       });
     }
@@ -329,56 +503,334 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final stepTitle = switch (_step) {
+    final title = switch (_step) {
       0 => 'Your account',
       1 => 'About you',
       _ => 'Account recovery',
     };
-    return _AuthLayout(
-      title: 'Create your account',
-      description: 'Step ${_step + 1} of 3 · $stepTitle',
-      footer: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Text('Already have an account?'),
-          TextButton(
-            onPressed: () => context.go('/login'),
-            child: const Text('Sign in'),
+    final description = switch (_step) {
+      0 =>
+        'Choose your role and create the account you will use on TutorMatch.',
+      1 => 'Share a few details to help people find the right learning match.',
+      _ => 'Pick three different questions to protect access to your account.',
+    };
+
+    return Scaffold(
+      backgroundColor: context.appPalette.cream,
+      body: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              context.appPalette.creamSoft,
+              context.appPalette.cream,
+              context.appPalette.creamSoft,
+            ],
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          LinearProgressIndicator(value: (_step + 1) / 3),
-          const SizedBox(height: 20),
-          if (_error != null) _InlineError(_error!),
-          Expanded(
-            child: SingleChildScrollView(
-              child: switch (_step) {
-                0 => _accountForm(),
-                1 => _aboutForm(),
-                _ => _recoveryForm(),
-              },
-            ),
+        ),
+        child: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 12,
+                ),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 960),
+                    child: Row(
+                      children: [
+                        const _BrandMark(),
+                        const Spacer(),
+                        const ThemeModeToggleButton(compact: true),
+                        const SizedBox(width: 8),
+                        _AuthBackButton(
+                          label: 'Back to home',
+                          onPressed: () => context.go('/'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 40),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 960),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'CREATE YOUR ACCOUNT',
+                            style: TextStyle(
+                              color: AppColors.orange,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 2,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Everything we need, in one sign-up.',
+                            style: Theme.of(context).textTheme.headlineLarge
+                                ?.copyWith(
+                                  fontFamily: 'InstrumentSerif',
+                                  fontSize:
+                                      MediaQuery.sizeOf(context).width < 600
+                                      ? 36
+                                      : 52,
+                                  height: 1,
+                                  fontWeight: FontWeight.w400,
+                                  letterSpacing: -0.5,
+                                ),
+                          ),
+                          const SizedBox(height: 12),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 680),
+                            child: Text(
+                              'Your account details and recovery questions are '
+                              'collected here. After email verification, you '
+                              'can finish customizing your profile.',
+                              style: Theme.of(context).textTheme.bodyMedium
+                                  ?.copyWith(
+                                    color: context.appPalette.muted,
+                                    fontSize: 14,
+                                    height: 1.65,
+                                  ),
+                            ),
+                          ),
+                          const SizedBox(height: 28),
+                          _SignupProgress(step: _step),
+                          const SizedBox(height: 18),
+                          Card(
+                            color: context.appPalette.card,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(26),
+                              side: BorderSide(
+                                color: context.appPalette.creamBorder,
+                              ),
+                            ),
+                            child: Padding(
+                              padding: EdgeInsets.all(
+                                MediaQuery.sizeOf(context).width < 600
+                                    ? 20
+                                    : 32,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Row(
+                                    children: [
+                                      AnimatedContainer(
+                                        duration: const Duration(
+                                          milliseconds: 280,
+                                        ),
+                                        width: 52,
+                                        height: 52,
+                                        decoration: BoxDecoration(
+                                          color: AppColors.orange.withValues(
+                                            alpha: 0.12,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            17,
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          switch (_step) {
+                                            0 => Icons.person_add_alt_1_rounded,
+                                            1 => Icons.auto_awesome_rounded,
+                                            _ => Icons.shield_outlined,
+                                          },
+                                          color: AppColors.orange,
+                                          size: 24,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 14),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'STEP ${_step + 1} OF 3',
+                                              style: const TextStyle(
+                                                color: AppColors.orange,
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w800,
+                                                letterSpacing: 1.6,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              title,
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .headlineMedium
+                                                  ?.copyWith(
+                                                    fontFamily:
+                                                        'InstrumentSerif',
+                                                    fontSize:
+                                                        MediaQuery.sizeOf(
+                                                              context,
+                                                            ).width <
+                                                            600
+                                                        ? 30
+                                                        : 36,
+                                                    fontWeight: FontWeight.w400,
+                                                    letterSpacing: 0,
+                                                  ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    description,
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(fontSize: 13),
+                                  ),
+                                  const SizedBox(height: 24),
+                                  if (_error != null) _InlineError(_error!),
+                                  AnimatedSize(
+                                    duration:
+                                        MediaQuery.disableAnimationsOf(context)
+                                        ? Duration.zero
+                                        : const Duration(milliseconds: 320),
+                                    curve: Curves.easeInOutCubic,
+                                    alignment: Alignment.topCenter,
+                                    child: AnimatedSwitcher(
+                                      duration:
+                                          MediaQuery.disableAnimationsOf(
+                                            context,
+                                          )
+                                          ? Duration.zero
+                                          : const Duration(milliseconds: 320),
+                                      switchInCurve: Curves.easeOutCubic,
+                                      switchOutCurve: Curves.easeInCubic,
+                                      transitionBuilder: (child, animation) {
+                                        final start = _stepDirection > 0
+                                            ? const Offset(0.035, 0)
+                                            : const Offset(-0.035, 0);
+                                        return FadeTransition(
+                                          opacity: animation,
+                                          child: SlideTransition(
+                                            position: Tween<Offset>(
+                                              begin: start,
+                                              end: Offset.zero,
+                                            ).animate(animation),
+                                            child: child,
+                                          ),
+                                        );
+                                      },
+                                      child: KeyedSubtree(
+                                        key: ValueKey(_step),
+                                        child: switch (_step) {
+                                          0 => _accountForm(),
+                                          1 => _aboutForm(),
+                                          _ => _recoveryForm(),
+                                        },
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 24),
+                                  const Divider(),
+                                  const SizedBox(height: 14),
+                                  Row(
+                                    children: [
+                                      if (_step > 0)
+                                        _AuthBackButton(
+                                          label: 'Back',
+                                          compact: true,
+                                          onPressed: _busy
+                                              ? null
+                                              : () => setState(() {
+                                                  _error = null;
+                                                  _stepDirection = -1;
+                                                  _step--;
+                                                }),
+                                        )
+                                      else
+                                        const SizedBox.shrink(),
+                                      const Spacer(),
+                                      SizedBox(
+                                        width: 190,
+                                        child: BusyButton(
+                                          label: _step == 2
+                                              ? 'Create account'
+                                              : 'Continue',
+                                          busy: _busy,
+                                          onPressed: _next,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          Center(
+                            child: Wrap(
+                              alignment: WrapAlignment.center,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 6,
+                              children: [
+                                Text(
+                                  'Already have an account?',
+                                  style: TextStyle(
+                                    color: context.appPalette.muted,
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: () => context.go('/login'),
+                                  child: const Text('Sign in'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 14),
-          BusyButton(
-            label: _step == 2 ? 'Create account' : 'Continue',
-            busy: _busy,
-            onPressed: _next,
-          ),
-          if (_step > 0) ...[
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: _busy ? null : () => setState(() => _step--),
-              child: const Text('Back'),
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }
+
+  Widget _responsiveFields(List<Widget> fields) => LayoutBuilder(
+    builder: (context, constraints) {
+      const gap = 12.0;
+      if (constraints.maxWidth < 620) {
+        return Column(
+          children: [
+            for (var index = 0; index < fields.length; index++) ...[
+              if (index > 0) const SizedBox(height: gap),
+              fields[index],
+            ],
+          ],
+        );
+      }
+      final width =
+          (constraints.maxWidth - gap * (fields.length - 1)) / fields.length;
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [
+          for (final field in fields) SizedBox(width: width, child: field),
+        ],
+      );
+    },
+  );
 
   Widget _accountForm() => Form(
     key: _accountKey,
@@ -386,15 +838,70 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SectionHeading('I am joining as a'),
-        SegmentedButton<String>(
-          segments: const [
-            ButtonSegment(value: 'student', label: Text('Student')),
-            ButtonSegment(value: 'tutor', label: Text('Tutor')),
-          ],
-          selected: {_role},
-          onSelectionChanged: (value) => setState(() => _role = value.first),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final studentCard = _SignupRoleCard(
+              selected: _role == 'student',
+              icon: Icons.school_outlined,
+              title: 'Student',
+              description: 'Find a tutor',
+              onTap: () => setState(() => _role = 'student'),
+            );
+            final tutorCard = _SignupRoleCard(
+              selected: _role == 'tutor',
+              icon: Icons.menu_book_outlined,
+              title: 'Tutor',
+              description: 'Find students',
+              onTap: () => setState(() => _role = 'tutor'),
+            );
+            if (constraints.maxWidth < 520) {
+              return Column(
+                children: [studentCard, const SizedBox(height: 10), tutorCard],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: studentCard),
+                const SizedBox(width: 12),
+                Expanded(child: tutorCard),
+              ],
+            );
+          },
+        ),
+        const Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: Text(
+            'Your role is fixed after registration.',
+            style: TextStyle(
+              color: AppColors.orange,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
         ),
         const SizedBox(height: 18),
+        _responsiveFields([
+          TextFormField(
+            controller: _first,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(labelText: 'First name'),
+            validator: _requiredValidator,
+          ),
+          TextFormField(
+            controller: _middle,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              labelText: 'Middle name (optional)',
+            ),
+          ),
+          TextFormField(
+            controller: _last,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(labelText: 'Last name'),
+            validator: _requiredValidator,
+          ),
+        ]),
+        const SizedBox(height: 14),
         TextFormField(
           controller: _email,
           keyboardType: TextInputType.emailAddress,
@@ -402,28 +909,54 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
           validator: _requiredValidator,
         ),
         const SizedBox(height: 12),
-        TextFormField(
-          controller: _password,
-          obscureText: true,
-          decoration: const InputDecoration(labelText: 'Password'),
-          validator: (value) {
-            if (value == null || value.length < 8) {
-              return 'Use at least 8 characters.';
-            }
-            if (!RegExp(r'[A-Za-z]').hasMatch(value) ||
-                !RegExp(r'\d').hasMatch(value)) {
-              return 'Include at least one letter and one number.';
-            }
-            return null;
-          },
-        ),
-        const SizedBox(height: 12),
-        TextFormField(
-          controller: _confirm,
-          obscureText: true,
-          decoration: const InputDecoration(labelText: 'Confirm password'),
-          validator: (value) =>
-              value != _password.text ? "Passwords don't match." : null,
+        _responsiveFields([
+          TextFormField(
+            controller: _password,
+            obscureText: !_showPassword,
+            decoration: InputDecoration(
+              labelText: 'Password',
+              suffixIcon: IconButton(
+                tooltip: _showPassword ? 'Hide password' : 'Show password',
+                onPressed: () => setState(() => _showPassword = !_showPassword),
+                icon: _PasswordVisibilityIcon(visible: _showPassword),
+              ),
+            ),
+            validator: (value) {
+              if (value == null || value.length < 8) {
+                return 'Use at least 8 characters.';
+              }
+              if (!RegExp(r'[A-Za-z]').hasMatch(value) ||
+                  !RegExp(r'\d').hasMatch(value)) {
+                return 'Include at least one letter and one number.';
+              }
+              return null;
+            },
+          ),
+          TextFormField(
+            controller: _confirm,
+            obscureText: !_showConfirmPassword,
+            decoration: InputDecoration(
+              labelText: 'Confirm password',
+              suffixIcon: IconButton(
+                tooltip: _showConfirmPassword
+                    ? 'Hide password'
+                    : 'Show password',
+                onPressed: () => setState(
+                  () => _showConfirmPassword = !_showConfirmPassword,
+                ),
+                icon: _PasswordVisibilityIcon(visible: _showConfirmPassword),
+              ),
+            ),
+            validator: (value) =>
+                value != _password.text ? "Passwords don't match." : null,
+          ),
+        ]),
+        Padding(
+          padding: EdgeInsets.only(top: 6),
+          child: Text(
+            'Use 8+ characters with at least one letter and one number.',
+            style: TextStyle(color: context.appPalette.muted, fontSize: 11),
+          ),
         ),
         const SizedBox(height: 10),
         CheckboxListTile(
@@ -444,59 +977,37 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
     key: _aboutKey,
     child: Column(
       children: [
-        TextFormField(
-          controller: _first,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(labelText: 'First name'),
-          validator: _requiredValidator,
-        ),
-        const SizedBox(height: 12),
-        TextFormField(
-          controller: _middle,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(
-            labelText: 'Middle name (optional)',
-          ),
-        ),
-        const SizedBox(height: 12),
-        TextFormField(
-          controller: _last,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(labelText: 'Last name'),
-          validator: _requiredValidator,
-        ),
-        const SizedBox(height: 12),
-        TextFormField(
-          controller: _birthdate,
-          readOnly: true,
-          decoration: const InputDecoration(
-            labelText: 'Birthdate',
-            suffixIcon: Icon(Icons.calendar_today_outlined),
-          ),
-          validator: _requiredValidator,
-          onTap: _pickBirthdate,
-        ),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<String>(
-          initialValue: _gender,
-          decoration: const InputDecoration(labelText: 'Gender (optional)'),
-          items: const [
-            DropdownMenuItem(value: 'female', child: Text('Female')),
-            DropdownMenuItem(value: 'male', child: Text('Male')),
-            DropdownMenuItem(value: 'other', child: Text('Other')),
-            DropdownMenuItem(
-              value: 'prefer_not_to_say',
-              child: Text('Prefer not to say'),
+        _responsiveFields([
+          TextFormField(
+            controller: _birthdate,
+            readOnly: true,
+            decoration: const InputDecoration(
+              labelText: 'Birthdate',
+              suffixIcon: Icon(Icons.calendar_today_outlined),
             ),
-          ],
-          onChanged: (value) => setState(() => _gender = value ?? _gender),
-        ),
-        const SizedBox(height: 12),
-        TextFormField(
-          controller: _phone,
-          keyboardType: TextInputType.phone,
-          decoration: const InputDecoration(labelText: 'Phone (optional)'),
-        ),
+            validator: _requiredValidator,
+            onTap: _pickBirthdate,
+          ),
+          DropdownButtonFormField<String>(
+            initialValue: _gender,
+            decoration: const InputDecoration(labelText: 'Gender (optional)'),
+            items: const [
+              DropdownMenuItem(value: 'female', child: Text('Female')),
+              DropdownMenuItem(value: 'male', child: Text('Male')),
+              DropdownMenuItem(value: 'other', child: Text('Other')),
+              DropdownMenuItem(
+                value: 'prefer_not_to_say',
+                child: Text('Prefer not to say'),
+              ),
+            ],
+            onChanged: (value) => setState(() => _gender = value ?? _gender),
+          ),
+          TextFormField(
+            controller: _phone,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(labelText: 'Phone (optional)'),
+          ),
+        ]),
         const SizedBox(height: 12),
         TextFormField(
           controller: _bio,
@@ -511,19 +1022,22 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
               : null,
         ),
         const SizedBox(height: 12),
-        TextFormField(
-          controller: _barangay,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(labelText: 'Barangay'),
-          validator: _requiredValidator,
-        ),
-        const SizedBox(height: 12),
-        TextFormField(
-          controller: _city,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(labelText: 'City or municipality'),
-          validator: _requiredValidator,
-        ),
+        _responsiveFields([
+          TextFormField(
+            controller: _barangay,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(labelText: 'Barangay'),
+            validator: _requiredValidator,
+          ),
+          TextFormField(
+            controller: _city,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              labelText: 'City or municipality',
+            ),
+            validator: _requiredValidator,
+          ),
+        ]),
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(
           initialValue: _day,
@@ -553,25 +1067,43 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 14),
-        _RecoveryQuestionField(
-          label: 'Question 1',
-          value: _question1,
-          onChanged: (value) => setState(() => _question1 = value),
-          answer: _answer1,
+        Card(
+          color: context.appPalette.cream,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: _RecoveryQuestionField(
+              label: 'Question 1',
+              value: _question1,
+              onChanged: (value) => setState(() => _question1 = value),
+              answer: _answer1,
+            ),
+          ),
         ),
-        const SizedBox(height: 12),
-        _RecoveryQuestionField(
-          label: 'Question 2',
-          value: _question2,
-          onChanged: (value) => setState(() => _question2 = value),
-          answer: _answer2,
+        const SizedBox(height: 10),
+        Card(
+          color: context.appPalette.cream,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: _RecoveryQuestionField(
+              label: 'Question 2',
+              value: _question2,
+              onChanged: (value) => setState(() => _question2 = value),
+              answer: _answer2,
+            ),
+          ),
         ),
-        const SizedBox(height: 12),
-        _RecoveryQuestionField(
-          label: 'Question 3',
-          value: _question3,
-          onChanged: (value) => setState(() => _question3 = value),
-          answer: _answer3,
+        const SizedBox(height: 10),
+        Card(
+          color: context.appPalette.cream,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: _RecoveryQuestionField(
+              label: 'Question 3',
+              value: _question3,
+              onChanged: (value) => setState(() => _question3 = value),
+              answer: _answer3,
+            ),
+          ),
         ),
       ],
     ),
@@ -591,6 +1123,170 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
         '${selected.month.toString().padLeft(2, '0')}-'
         '${selected.day.toString().padLeft(2, '0')}';
   }
+}
+
+class _SignupProgress extends StatelessWidget {
+  const _SignupProgress({required this.step});
+
+  final int step;
+
+  @override
+  Widget build(BuildContext context) {
+    const labels = ['Account', 'About you', 'Recovery'];
+    return Column(
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(99),
+          child: Container(
+            height: 6,
+            color: context.appPalette.creamBorder,
+            alignment: Alignment.centerLeft,
+            child: AnimatedFractionallySizedBox(
+              duration: const Duration(milliseconds: 300),
+              curve: Curves.easeOutCubic,
+              widthFactor: (step + 1) / 3,
+              child: const ColoredBox(color: AppColors.orange),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            for (var index = 0; index < labels.length; index++)
+              Expanded(
+                child: Row(
+                  children: [
+                    Container(
+                      width: 25,
+                      height: 25,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: index < step
+                            ? context.appPalette.ink
+                            : index == step
+                            ? AppColors.orange
+                            : context.appPalette.creamSoft,
+                        border: Border.all(
+                          color: index <= step
+                              ? (index < step
+                                    ? context.appPalette.ink
+                                    : AppColors.orange)
+                              : context.appPalette.creamBorder,
+                        ),
+                      ),
+                      child: Text(
+                        index < step ? '✓' : '${index + 1}',
+                        style: TextStyle(
+                          color: index < step
+                              ? context.appPalette.cream
+                              : index == step
+                              ? Colors.white
+                              : context.appPalette.muted,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    Flexible(
+                      child: Text(
+                        labels[index],
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: index == step
+                              ? context.appPalette.ink
+                              : context.appPalette.muted,
+                          fontSize: 12,
+                          fontWeight: index == step
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _SignupRoleCard extends StatelessWidget {
+  const _SignupRoleCard({
+    required this.selected,
+    required this.icon,
+    required this.title,
+    required this.description,
+    required this.onTap,
+  });
+
+  final bool selected;
+  final IconData icon;
+  final String title;
+  final String description;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Colors.transparent,
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        height: 122,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: selected ? context.appPalette.card : context.appPalette.cream,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: selected ? AppColors.orange : context.appPalette.creamBorder,
+          ),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: AppColors.orange.withValues(alpha: 0.1),
+                    blurRadius: 16,
+                    spreadRadius: 1,
+                  ),
+                ]
+              : null,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: context.appPalette.creamSoft,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, size: 18, color: AppColors.orange),
+            ),
+            const Spacer(),
+            Text(
+              title,
+              style: TextStyle(
+                color: context.appPalette.ink,
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              description,
+              style: TextStyle(color: context.appPalette.muted, fontSize: 11),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class VerifyEmailScreen extends ConsumerStatefulWidget {
@@ -661,7 +1357,10 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
         children: [
           if (_error != null) _InlineError(_error!),
           if (_message != null)
-            Text(_message!, style: const TextStyle(color: AppColors.success)),
+            Text(
+              _message!,
+              style: TextStyle(color: context.appPalette.success),
+            ),
           TextField(
             controller: _otp,
             keyboardType: TextInputType.number,
@@ -740,7 +1439,10 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
         children: [
           if (_error != null) _InlineError(_error!),
           if (_message != null)
-            Text(_message!, style: const TextStyle(color: AppColors.success)),
+            Text(
+              _message!,
+              style: TextStyle(color: context.appPalette.success),
+            ),
           TextField(
             controller: _email,
             keyboardType: TextInputType.emailAddress,
@@ -774,6 +1476,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
   final _password = TextEditingController();
   final _answerControllers = List.generate(3, (_) => TextEditingController());
   List<Map<String, dynamic>> _questions = const [];
+  bool _showPassword = false;
   bool _loadingQuestions = false;
   bool _busy = false;
   String? _error;
@@ -907,8 +1610,16 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
             ],
             TextField(
               controller: _password,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'New password'),
+              obscureText: !_showPassword,
+              decoration: InputDecoration(
+                labelText: 'New password',
+                suffixIcon: IconButton(
+                  tooltip: _showPassword ? 'Hide password' : 'Show password',
+                  onPressed: () =>
+                      setState(() => _showPassword = !_showPassword),
+                  icon: _PasswordVisibilityIcon(visible: _showPassword),
+                ),
+              ),
             ),
             const SizedBox(height: 16),
             BusyButton(
@@ -917,6 +1628,74 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
               onPressed: _submit,
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _PasswordVisibilityIcon extends StatelessWidget {
+  const _PasswordVisibilityIcon({required this.visible});
+
+  final bool visible;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 180),
+      transitionBuilder: (child, animation) => ScaleTransition(
+        scale: animation,
+        child: FadeTransition(opacity: animation, child: child),
+      ),
+      child: Icon(
+        visible ? Icons.visibility_off : Icons.visibility,
+        key: ValueKey(visible),
+      ),
+    );
+  }
+}
+
+class _AuthBackButton extends StatelessWidget {
+  const _AuthBackButton({
+    required this.label,
+    required this.onPressed,
+    this.compact = false,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = compact ? 30.0 : 32.0;
+    return OutlinedButton(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: context.appPalette.ink,
+        backgroundColor: context.appPalette.card.withValues(alpha: 0.88),
+        side: BorderSide(color: context.appPalette.creamBorder),
+        minimumSize: Size(0, compact ? 40 : 44),
+        padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 16),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              color: AppColors.orange.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.arrow_back_rounded,
+              size: 17,
+              color: AppColors.orange,
+            ),
+          ),
+          const SizedBox(width: 9),
+          Text(label),
         ],
       ),
     );
@@ -939,48 +1718,114 @@ class _AuthLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            Align(
-              alignment: Alignment.centerLeft,
-              child: IconButton(
-                onPressed: () =>
-                    context.canPop() ? context.pop() : context.go('/'),
-                icon: const Icon(Icons.arrow_back),
-                tooltip: 'Back',
-              ),
-            ),
-            Expanded(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 520),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const _BrandMark(),
-                        const SizedBox(height: 22),
-                        Text(
-                          title,
-                          style: Theme.of(context).textTheme.headlineMedium,
+      backgroundColor: context.appPalette.cream,
+      body: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              context.appPalette.creamSoft,
+              context.appPalette.cream,
+              context.appPalette.creamSoft,
+            ],
+          ),
+        ),
+        child: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 760;
+              return Column(
+                children: [
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      wide ? 28 : 18,
+                      10,
+                      wide ? 28 : 18,
+                      0,
+                    ),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 920),
+                        child: Align(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 920),
+                            child: Row(
+                              children: [
+                                _AuthBackButton(
+                                  label: 'Back',
+                                  onPressed: () => context.canPop()
+                                      ? context.pop()
+                                      : context.go('/'),
+                                ),
+                                const Spacer(),
+                                const ThemeModeToggleButton(compact: true),
+                              ],
+                            ),
+                          ),
                         ),
-                        const SizedBox(height: 8),
-                        Text(
-                          description,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                        const SizedBox(height: 24),
-                        Expanded(child: child),
-                      ],
+                      ),
                     ),
                   ),
-                ),
-              ),
-            ),
-            footer ?? const SizedBox.shrink(),
-          ],
+                  Expanded(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: wide ? 920 : 560,
+                          maxHeight: constraints.maxHeight - 66,
+                        ),
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: wide ? 28 : 18,
+                            vertical: 12,
+                          ),
+                          child: Card(
+                            color: context.appPalette.card,
+                            clipBehavior: Clip.antiAlias,
+                            child: Padding(
+                              padding: EdgeInsets.all(wide ? 34 : 22),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  const _BrandMark(),
+                                  const SizedBox(height: 24),
+                                  Text(
+                                    title,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .headlineMedium
+                                        ?.copyWith(
+                                          fontFamily: 'InstrumentSerif',
+                                          fontSize: wide ? 42 : 34,
+                                          fontWeight: FontWeight.w400,
+                                          height: 1.02,
+                                        ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    description,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall,
+                                  ),
+                                  const SizedBox(height: 22),
+                                  Expanded(child: child),
+                                  if (footer != null) ...[
+                                    const SizedBox(height: 14),
+                                    footer!,
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
@@ -992,24 +1837,24 @@ class _BrandMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 38,
-          height: 38,
-          decoration: const BoxDecoration(
-            color: AppColors.orange,
-            shape: BoxShape.circle,
+    return RichText(
+      text: TextSpan(
+        style: TextStyle(
+          color: context.appPalette.ink,
+          fontFamily: 'InstrumentSerif',
+          fontSize: 25,
+        ),
+        children: [
+          TextSpan(text: 'TutorMatch '),
+          TextSpan(
+            text: 'A.I.',
+            style: TextStyle(
+              color: AppColors.orange,
+              fontStyle: FontStyle.italic,
+            ),
           ),
-          child: const Icon(Icons.auto_awesome, color: Colors.white, size: 20),
-        ),
-        const SizedBox(width: 10),
-        Text(
-          'TutorMatch',
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 19),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -1026,11 +1871,13 @@ class _InlineError extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.error.withValues(alpha: 0.08),
+        color: context.appPalette.error.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.error.withValues(alpha: 0.25)),
+        border: Border.all(
+          color: context.appPalette.error.withValues(alpha: 0.25),
+        ),
       ),
-      child: Text(message, style: const TextStyle(color: AppColors.error)),
+      child: Text(message, style: TextStyle(color: context.appPalette.error)),
     );
   }
 }

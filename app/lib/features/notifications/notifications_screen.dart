@@ -177,7 +177,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
         leading: Icon(
           isRead ? Icons.notifications_none : Icons.notifications_active,
-          color: isRead ? AppColors.muted : AppColors.orange,
+          color: isRead ? context.appPalette.muted : AppColors.orange,
         ),
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: Text(_formatTimestamp(timestamp)),

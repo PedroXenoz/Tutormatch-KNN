@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/auth/auth_screens.dart';
+import '../../features/auth/landing_screen.dart';
 import '../../features/home/app_shell.dart';
 import '../../features/messages/conversations_screen.dart';
 import '../../features/notifications/notifications_screen.dart';
@@ -62,15 +63,28 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       return null;
     },
     routes: [
-      GoRoute(path: '/', builder: (context, state) => const LandingScreen()),
+      GoRoute(
+        path: '/',
+        pageBuilder: (context, state) =>
+            _authTransitionPage(state: state, child: const LandingScreen()),
+      ),
       GoRoute(
         path: '/splash',
         builder: (context, state) => const SplashScreen(),
       ),
-      GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
+      GoRoute(
+        path: '/login',
+        pageBuilder: (context, state) =>
+            _authTransitionPage(state: state, child: const LoginScreen()),
+      ),
       GoRoute(
         path: '/signup',
-        builder: (context, state) => const SignupScreen(),
+        pageBuilder: (context, state) => _authTransitionPage(
+          state: state,
+          child: SignupScreen(
+            initialRole: state.uri.queryParameters['role'] ?? 'student',
+          ),
+        ),
       ),
       GoRoute(
         path: '/verify-email',
@@ -141,6 +155,36 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   ref.onDispose(router.dispose);
   return router;
 });
+
+CustomTransitionPage<void> _authTransitionPage({
+  required GoRouterState state,
+  required Widget child,
+}) {
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    child: child,
+    transitionDuration: const Duration(milliseconds: 360),
+    reverseTransitionDuration: const Duration(milliseconds: 260),
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      if (MediaQuery.disableAnimationsOf(context)) return child;
+      final transition = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return FadeTransition(
+        opacity: transition,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0.025, 0),
+            end: Offset.zero,
+          ).animate(transition),
+          child: child,
+        ),
+      );
+    },
+  );
+}
 
 class _RouterRefresh extends ChangeNotifier {
   void refresh() => notifyListeners();

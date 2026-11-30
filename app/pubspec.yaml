@@ -39,6 +39,9 @@ dependencies:
   dio: ^5.11.1
   flutter_secure_storage: ^11.2.0
   image_picker: ^1.2.4
+  video_player: ^2.14.1
+  webview_flutter: ^4.14.1
+  web: ^1.1.2
 
 dev_dependencies:
   flutter_test:
@@ -63,6 +66,26 @@ flutter:
   uses-material-design: true
 
   # To add assets to your application, add an assets section, like this:
+  assets:
+    - assets/videos/
+  fonts:
+    - family: PlusJakartaSans
+      fonts:
+        - asset: assets/fonts/plus_jakarta_sans_400.ttf
+          weight: 400
+        - asset: assets/fonts/plus_jakarta_sans_500.ttf
+          weight: 500
+        - asset: assets/fonts/plus_jakarta_sans_600.ttf
+          weight: 600
+        - asset: assets/fonts/plus_jakarta_sans_700.ttf
+          weight: 700
+        - asset: assets/fonts/plus_jakarta_sans_800.ttf
+          weight: 800
+    - family: InstrumentSerif
+      fonts:
+        - asset: assets/fonts/instrument_serif_regular.ttf
+        - asset: assets/fonts/instrument_serif_italic.ttf
+          style: italic
   # assets:
   #   - images/a_dot_burr.jpeg
   #   - images/a_dot_ham.jpeg

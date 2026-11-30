@@ -1,250 +1,214 @@
-# TutorMatch: Flutter/Dart + PostgreSQL conversion
+# TutorMatch — System Summary and Next Steps
 
-Summary written 28 Nov 2026. Project folder: `C:\Users\John Russel\Desktop\TutorMatch_Flutter`
+**Updated:** 30 November 2026
 
----
+**Purpose:** Review the current system functionality, verify the core flows, and decide which features to add next.
 
-## 1. What this project is
+## 1. System overview
 
-The original TutorMatch (Flask + MySQL + vanilla JS) has been converted into:
-
-| Part | Technology | Folder |
-|---|---|---|
-| Backend API | Dart Frog + `postgres` v3 (no ORM, parameterized SQL only) | `backend/` |
-| Mobile/web app | Flutter (Riverpod, go_router, dio, flutter_secure_storage, image_picker) | `app/` |
-| Shared models | Dart package | `shared/` |
-| Database | PostgreSQL 18.6 (local install, no Docker) | databases `tutormatch`, `tutormatch_test` |
-| Old project (read-only) | Flask reference | `reference/TutorMatch_Referrence-master/` |
-| Plan and decisions | | `MIGRATION_PLAN.md` |
-
-The app talks to the backend over HTTP only. It never connects to PostgreSQL directly and holds no secrets.
-
----
-
-## 2. Current status
-
-| Area | Status |
+| Component | Current implementation |
 |---|---|
-| Database schema (19 tables, 16 seeded subjects) | Done and verified |
-| Auth: signup, OTP, login, JWT, refresh rotation, reset by security questions | Done and tested |
-| Profiles, onboarding, availability, avatar upload | Done and tested |
-| Search and scoring engine | Done; evaluation matches the original docs |
-| Requests, chat, notifications | Done and tested |
-| Sessions, reports, blocks, analytics | Done and tested |
-| Flutter app (auth, onboarding, search, requests, chat, sessions, safety) | Built; analyzer clean |
-| Sign-out | Added (top-right menu on every tab, plus a button on My Profile) |
-| Chrome (web) support + CORS | Added; Chrome crashes/hangs are still being debugged (see section 8) |
-| Brevo email OTP | Not configured yet (dev mode prints the code instead) |
-| Full two-account test (student + tutor) | Not completed yet |
-| Git repository | Not initialized yet |
+| Mobile and web client | Flutter app in `app/` |
+| API | Python Flask in `backend_flask/` |
+| Database | PostgreSQL, using the existing schema and migrations in `backend/migrations/` |
+| Original backend | Dart Frog in `backend/`; retained as a reference, not the API used by the app |
+| Old Flask source and design references | Kept in `reference/` |
 
-Tests: **74 backend tests pass** (`dart test`), `flutter analyze` is clean, and the Flutter app has no widget tests.
+The Flutter app communicates with the Flask API over HTTP. It does not connect to PostgreSQL directly and contains no database credentials. The Android emulator reaches the API at `http://10.0.2.2:8080`; Flutter Web uses `http://localhost:8080`.
 
----
+### Current local run status
 
-## 3. Key decisions (recorded in MIGRATION_PLAN.md)
+As of this update, PostgreSQL is running, the Flask API returned `200 {"ok":true}` from `/health`, and the Flutter app built and launched on the Android emulator. Local email is still in development mode, so OTPs are not sent to real Gmail inboxes.
 
-1. No reCAPTCHA. Lockout tiers plus IP/account rate limiting instead (mention the tradeoff in your paper).
-2. Passwords hashed with scrypt (about 350 ms per hash).
-3. Access token 15 minutes. Refresh token 30 days, rotating, hashed in the database, with reuse detection that revokes the whole token family.
-4. Numeric IDs in JSON.
-5. Search keeps the source's automatic distance relaxation (fewer than 3 results) with a visible `relaxedFilters` notice.
-6. Excluded from V1: saved profiles, reviews, tutor verification, calls, chat attachments.
-7. No account deletion.
-8. Report-and-block is atomic.
-9. Chat polls every 5 seconds, only while the chat screen is open.
-10. Decline and cancel stay allowed while a pair is blocked.
-11. Flask behavior wins where it conflicts with the docs, except password confirmation is required.
-12. Intentional deviation: availability slots that partially overlap are rejected on save (the original allowed them).
+## 2. Features currently implemented
 
----
+### Landing page and app navigation
 
-## 4. Business rules implemented
+- Flutter landing page with looping hero background video, sticky navigation, smooth in-page section scrolling, and a first-visit splash video.
+- The splash video is shown once per browser profile and site origin; its playback is stored in browser local storage, so new tabs and reloads skip it. Clearing that site's browser data allows it to play again. The separate “Watch How It Works” video remains available.
+- Landing sections fade and slide into view as they are reached; feature and process cards animate on hover. Mouse-wheel scrolling on the landing page glides between positions while preserving touch scrolling.
+- Home, login, and registration routes use subtle transitions. Registration steps animate as users move between sections.
+- Login, registration password and confirmation fields, and password reset support animated show/hide controls. Password fields remain hidden by default.
+- Auth back buttons use a consistent styled control; registration sections have distinct icons and animated transitions.
+- Login and registration entry points.
+- Signed-in app navigation for Search, Requests, Chats, Notifications, and Profile.
+- Android emulator and Flutter Web targets are available.
 
-- **Roles:** student or tutor, chosen at signup. Admin cannot be created through signup.
-- **Signup:** 3 steps (account, about you, recovery with 3 different security questions), saved in one transaction.
-- **OTP:** 6 digits, valid 5 minutes, 5 attempts, stored as an HMAC-SHA256 digest. Resend waits 60 seconds, with an IP cap of 5 per 10 minutes. Responses never reveal whether an account exists.
-- **Login lockout:** 3 / 6 / 9 / 12 failures lock for 15 s / 30 s / 60 s / 15 min (HTTP 423).
-- **Requests:** student to tutor only, 5 per day, 7-day expiry, one pending request per pair in either direction (enforced by a database index).
-- **Chat:** a conversation exists only after a request is accepted. 30 messages per minute. Unread counts and read markers.
-- **Sessions:** propose, accept, decline, reschedule, cancel, complete, with role rules.
-- **Blocks:** hide the pair from search, lock the shared chat, cancel pending requests, pause session actions.
-- **Search:** explicit only (nothing shows until you press Search). Hard filters, then weighted scoring. Barangay-level location only.
+### Accounts and authentication
 
-Evaluation (matches `docs/04-evaluation.md`): weighted ranking P@1 = 1.0, P@3 = 0.3703, P@5 = 0.2222, MRR = 1.0. The popularity and random baselines depend on live data and the random seed, so quote only the weighted and subject-only rows as exact.
+- Student or tutor account registration, email verification, login, and logout.
+- Six-digit email OTPs, resend throttling, expiry, attempt limits, and HMAC-protected storage.
+- Bearer JWT access tokens and rotating refresh tokens; refresh-token reuse revokes the token family.
+- Tiered login lockouts and IP/account rate limits.
+- Password recovery using the reset flow and security questions.
+- Passwords are hashed; security answers are normalized and hashed.
+- Registration allows student and tutor roles; admin accounts are not created through public signup.
 
----
+### Onboarding and profiles
 
-## 5. Demo accounts
+- Profile onboarding and editing for personal and education details, bio, location, subjects, availability, learning style, and learning goals.
+- Tutor hourly rate and student budget fields.
+- Profile photo upload.
+- Profile completeness checks.
+- Public profile pages and privacy controls for phone and address information.
+- Subject and education-level reference data from the API.
 
-All demo emails end in `@example.test`, password `demo1234`.
+### Search and matching
 
-| Role | Accounts |
-|---|---|
-| Tutors | maria, johnpaul, angelica, kevin |
-| Students | ana, mark, shaira, reymart |
-| Extra test account | `test1@example.test` / `testpass123` (student, verified; not deleted by the seeder's `--reset`) |
+- Students can search for tutors; tutors can search for students.
+- Search is explicit: results are not requested until the user presses Search.
+- Filters include relevant subjects, level, format, schedule, budget/rate, distance, and profile attributes.
+- Weighted ranking considers subject/level, availability, budget/rate, distance, style/goal overlap, and profile completeness.
+- When few candidates match, distance may be relaxed and the UI shows which filter was relaxed.
+- Search and public profiles apply privacy and block rules.
+- The evaluation write-up reports results against subject-only, popularity, and random baselines; it cautions that the demo dataset is small. See [evaluation results](./backend_flask/docs/04-evaluation.md).
 
-Leftover test data in the real database:
-- Ana and Maria have a conversation, one completed session and an open report.
-- **Mark has a pending request to John Paul (Physics).** For a communication test, John Paul can simply accept it. For a clean slate run `dart run bin\seed_demo.dart --reset` from `backend` and then `dart run bin\seed_demo.dart`.
+### Requests and conversations
 
----
+- Students can send tutoring requests to tutors; the app shows incoming and outgoing requests.
+- Requests can be accepted, declined, or cancelled. Accepting opens a private conversation.
+- Pending requests expire; request and message rate limits are enforced by the API.
+- Chat supports text messages, unread counts, and read markers.
+- While a chat is open and the app is in the foreground, it polls for updates every five seconds.
+- Session proposals and their actions are available inside a conversation.
 
-## 6. How to run everything (Windows, Command Prompt)
+### Tutoring sessions
 
-Run each command on its own line. Start the backend first and leave its window open.
+- Propose a session with its time, duration, format, and optional details.
+- Participants can accept, decline, reschedule, cancel, or complete sessions subject to state and role rules.
+- Session changes create system messages and in-app notifications.
 
-### Backend
+### Notifications
 
+- In-app notifications for request, message, and session events.
+- Unread counts, mark-one-read, and mark-all-read.
+- Notifications are persisted in PostgreSQL; there is no mobile push-notification service.
+
+### Safety and privacy
+
+- Report another user with a supported reason and optional details.
+- Block and unblock users; view the current user's blocked list.
+- Blocking hides users from each other's search, locks shared conversations, and cancels pending requests.
+- Report-and-block can apply its related actions atomically.
+- Public profiles omit private account data; chat and safety records are restricted to their participants/owners.
+- Analytics payloads are sanitized to remove sensitive data.
+
+### Analytics
+
+- The API accepts a limited set of non-sensitive product events.
+- An admin-only API endpoint returns aggregate system metrics.
+- There is no dedicated analytics or moderation dashboard in the Flutter app.
+
+## 3. Important rules and limits
+
+- OTPs expire after five minutes, allow at most five attempts, and resend is throttled.
+- Login lockout tiers are 3, 6, 9, and 12 failures, with 15 seconds, 30 seconds, 60 seconds, and 15 minutes of lockout.
+- The normal access token lasts 15 minutes; refresh tokens last 30 days and rotate on use.
+- Requests are student-to-tutor, limited to five per day, and expire after seven days.
+- Only one pending request per user pair is allowed.
+- Chat is available after a request is accepted; messages are rate-limited.
+- Search locations use coarse/rounded distance; exact coordinates are not exposed.
+- Blocking pauses most actions between the pair; decline/cancel behavior follows the documented API rules.
+
+For endpoint shapes, validation rules, privacy requirements, and error responses, see the [Flask API contract](./backend_flask/docs/02-api-contract.md) and [data model](./backend_flask/docs/03-data-model.md).
+
+## 4. Current limitations and not-yet-built features
+
+- **Real email delivery is not configured.** `MAIL_DEV_MODE=true` writes OTP/reset messages to `backend_flask/outbox.log` and the API log. To send real email, configure SMTP locally in `backend_flask/.env`; for Gmail, use a Google App Password, not the regular account password.
+- **Live refresh is limited.** An open chat polls every five seconds. Requests, conversation lists, and notifications do not have system-wide real-time updates or push delivery.
+- **No saved profiles, reviews, or tutor verification workflow** in the current app/API.
+- **No chat attachments, voice/video calls, or account-deletion flow.**
+- **No admin dashboard.** Aggregate analytics are API-only and admin-restricted.
+- **Flutter UI test coverage is limited.** A focused widget test covers smooth mouse-wheel scrolling; end-to-end student/tutor journey tests are not yet present. Backend pytest coverage exists for authentication, database behavior, profiles/search, interactions, and hosting.
+- **Login reCAPTCHA v2 is integrated for Flutter Web and Android.** When both keys are configured, the login screen loads Google's checkbox challenge and requires a valid token before submitting; Flask verifies the token before looking up the account. The current local setup has no keys configured, so the app labels verification as disabled and continues to rely on server-side lockouts and rate limits. To enable it, set `RECAPTCHA_SITE_KEY` and `RECAPTCHA_SECRET_KEY` in `backend_flask\.env`; configure the site key for `localhost` and never put the secret in Flutter or source control. See the [Flask run guide](./backend_flask/README.md).
+- The current setup is for local development; public deployment, HTTPS, and production email configuration still need separate work.
+
+## 5. Demo data and practical review
+
+The Flask seeder creates fictional `@example.test` users and uses the demo password `demo1234`. Example accounts include `ana@example.test` (student) and `maria@example.test` (tutor). The seed/reset command only targets demo-domain accounts:
+
+```powershell
+Set-Location C:\Users\pedro\Documents\tutormatch_ai\backend_flask
+.\.venv\Scripts\python.exe seed_demo.py --reset
 ```
-cd /d "C:\Users\John Russel\Desktop\TutorMatch_Flutter\backend"
-dart_frog dev --hostname 0.0.0.0 --port 8080 --dart-vm-service-port 8191
+
+`--reset` replaces the seeded demo accounts and their related data; do not use it if you need to preserve current demo interactions.
+
+### Core-flow review checklist
+
+- [ ] Register one student and one tutor; verify OTP using the development outbox.
+- [ ] Confirm the landing splash video plays on first visit, then is skipped in a new tab or after reload; clear site data to replay it.
+- [ ] Review mouse-wheel scrolling and the landing, login, and registration transitions on desktop and mobile.
+- [ ] Complete onboarding for both roles and edit profile details/photo.
+- [ ] Search from both roles, inspect filters/ranking, and open a public profile.
+- [ ] Send a request, accept it from the other account, then confirm the conversation opens.
+- [ ] Exchange messages between accounts and confirm the receiving chat updates without a manual refresh.
+- [ ] Propose a session and exercise accept, decline, reschedule, cancel, and completion rules.
+- [ ] Read notifications and test mark-one-read / mark-all-read.
+- [ ] Test report, block, blocked-list, and unblock behavior.
+- [ ] Confirm private contact information is not shown to an unrelated account.
+- [ ] Confirm a non-admin account cannot access the analytics summary.
+
+## 6. Run the system locally
+
+The full setup guide is in the repository [README](./README.md). Current local services can be run in separate VS Code terminals:
+
+### PostgreSQL
+
+Start the local PostgreSQL service and ensure the `tutormatch` database, app role, and existing migrations are set up. See the [PostgreSQL guide](./backend/README.md). Do not start the Dart Frog backend; it is retained as a reference.
+
+### Flask API
+
+The local `.venv` and ignored `.env` are already set up on this workstation. From a new terminal:
+
+```powershell
+Set-Location C:\Users\pedro\Documents\tutormatch_ai\backend_flask
+.\.venv\Scripts\python.exe app.py
 ```
 
-Check it from a second window: `curl.exe http://127.0.0.1:8080/health` should return `{"status":"ok",...}`.
+Check database/API readiness from another terminal:
 
-### Android emulator
-
-Easiest: Android Studio, Device Manager, press the play button next to `Medium Phone API 37.0`. Or:
-
-```
-"C:\Users\John Russel\AppData\Local\Android\Sdk\emulator\emulator.exe" -avd Medium_Phone_API_37.0 -gpu swiftshader_indirect
+```powershell
+curl.exe http://127.0.0.1:8080/health
 ```
 
-Do not use `C:\Android\Sdk\emulator\emulator.exe`; it gave "This app can't run on your PC". Then:
+### Flutter app
 
-```
-cd /d "C:\Users\John Russel\Desktop\TutorMatch_Flutter\app"
-flutter devices
+With an Android emulator already running:
+
+```powershell
+Set-Location C:\Users\pedro\Documents\tutormatch_ai\app
 flutter run -d emulator-5554
 ```
 
-The emulator reaches the backend at `http://10.0.2.2:8080` (set automatically on Android).
+Use the device ID reported by `flutter devices` if it differs. For Chrome, the documented command is `flutter run -d chrome --web-port 80`; port 80 keeps the origin at `http://localhost`, which is allowed by the local API CORS configuration.
 
-### Chrome (web)
+### Backend tests
 
-```
-cd /d "C:\Users\John Russel\Desktop\TutorMatch_Flutter\app"
-flutter run -d chrome --web-port 5000
-```
+From `backend_flask`, run tests against the separate `tutormatch_test` database:
 
-Web uses `http://localhost:8080`. Always run Flutter commands from the `app` folder, not the repository root.
-
-### Database and tests
-
-```
-cd /d "C:\Users\John Russel\Desktop\TutorMatch_Flutter\backend"
-dart run bin\migrate.dart
-dart run bin\seed_demo.dart
-dart test
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests
 ```
 
-Migrations use the `postgres` account (`MIGRATE_DB_USER` / `MIGRATE_DB_PASSWORD` in `backend\.env`). The running backend and tests use the limited `tutormatch_app` role.
+Do not put `.env` values in this document, screenshots, chat, or Git.
 
----
+## 7. Suggested next steps
 
-## 7. What happens when you create an account
+1. **Review and verify the core flows** using the checklist above; note which behaviors feel incomplete or confusing.
+2. **Choose the real-time scope.** Decide whether requests, unread badges, and notifications should poll periodically, use push notifications, or use a WebSocket/event stream. The current five-second chat polling can remain until a broader design is chosen.
+3. **Choose whether real email is needed now.** If yes, configure and test SMTP locally without sharing credentials. Otherwise, keep the development outbox for testing.
+4. **Prioritize additional product features** only after reviewing the core flows. Candidates: saved tutors, reviews, tutor verification, attachments, calls, account deletion, and an admin moderation/analytics interface.
+5. **Add Flutter integration tests** for the most important student/tutor journeys before broad UI changes.
+6. **Plan production readiness separately:** HTTPS, deployment configuration, email delivery, database backups, and removal/rotation of demo credentials.
 
-1. Fill the 3 signup steps in the app (account, about you, recovery questions). Pressing **Create account** sends one request to `POST /api/auth/register`.
-2. The backend saves the user, profile, availability and hashed recovery answers in one transaction and creates a 6-digit code.
-3. The app moves to the **verify email** screen.
-4. The code is delivered one of two ways:
-   - **Dev mode (`MAIL_DEV_MODE=true`):** printed in the backend window and appended to `backend\outbox.log`. Read it with `type outbox.log` (newest entry at the bottom).
-   - **Real email (`MAIL_DEV_MODE=false` plus Brevo settings in `backend\.env`):** sent to the address you typed.
-5. Enter the code. The backend marks the email verified and returns tokens.
-6. The app continues to **onboarding**, where you fill in the profile (subjects, availability, budget or rate, style, goals). Then the main app opens.
+## 8. Project references and safety notes
 
-The error **"Cannot reach TutorMatch. Check your connection and try again."** at Create account means the request never got a response. See section 8.
+- [Full-system run guide](./README.md)
+- [Flask API guide](./backend_flask/README.md)
+- [Flask API contract](./backend_flask/docs/02-api-contract.md)
+- [Data model](./backend_flask/docs/03-data-model.md)
+- [Evaluation](./backend_flask/docs/04-evaluation.md)
+- [Migration plan and design decisions](./MIGRATION_PLAN.md)
 
----
-
-## 8. Known problems and fixes
-
-| Symptom | Cause | Fix |
-|---|---|---|
-| `dart_frog dev` says "Expected to find a pubspec.yaml" | Wrong folder | `cd` into `backend` first (separate command) |
-| `flutter run` says "No pubspec.yaml file found" | Run from the repo root | `cd app` first |
-| Dart Frog: "Failed to create server socket 8181" | A leftover dart process holds the debug port | Use `--dart-vm-service-port 8191`, or `taskkill /F /IM dart.exe` |
-| **"Cannot reach TutorMatch" in Chrome** (login or Create account) | Backend not running, backend not restarted after the CORS change, or the app pointing at `10.0.2.2` | 1) `curl.exe http://127.0.0.1:8080/health` must work. 2) Restart the backend. 3) Test CORS: `curl.exe -i -X OPTIONS http://localhost:8080/api/auth/login -H "Origin: http://localhost:5000" -H "Access-Control-Request-Method: POST"` should return 204 with `access-control-allow-origin`. 4) In Chrome press F12, open Console and read the red error. 5) If signup hangs only at Create account, the backend may be waiting on email: set `MAIL_DEV_MODE=true` in `backend\.env` and restart. |
-| Chrome crashes at startup: `RethrownDartError: OperationError` | Stale encrypted data in browser storage (flutter_secure_storage on web) | Run on a new port (`--web-port 5001`), or delete `app\.dart_tool\chrome-device`. Permanent fix: see the Copilot prompt in section 10. |
-| Chrome keeps loading, then login stops working | Same web storage problem, or the backend stopped | Same fixes as above |
-| Emulator: "This app can't run on your PC" or "Access is denied" | The `C:\Android\Sdk\emulator\emulator.exe` copy is broken | Use Android Studio's play button, or the other SDK path above |
-| Emulator: "Running multiple emulators with the same AVD" | Leftover crashed process or lock file | `taskkill /F /IM qemu-system-x86_64.exe`, then start again |
-| Emulator crashes on start | API 37 image is unstable | Create a Pixel 7 on API 35 in Device Manager |
-| `adb` not recognized | Not on PATH | Use the full path `C:\Users\John Russel\AppData\Local\Android\Sdk\platform-tools\adb.exe` |
-| Migration error "relation users already exists" | Old tables from an earlier attempt | Drop and recreate the `tutormatch` database, then migrate |
-| Database error "Server does not support SSL" | Local Postgres has SSL off | `DB_SSLMODE=disable` in `backend\.env` (already set) |
-
-Windows desktop (`flutter run -d windows`) is not set up and needs Visual Studio with the C++ workload. It is not required.
-
----
-
-## 9. What to do next (in order)
-
-1. **Get the backend running and prove it:** `curl.exe http://127.0.0.1:8080/health`.
-2. **Fix Chrome signup/login** using the steps in section 8. Press F12, open Console, and note the exact error.
-3. **Rotate the Brevo SMTP key.** It was pasted in a chat, so treat it as exposed: delete it in Brevo (SMTP & API, SMTP keys) and create a new one. Put the new key only in `backend\.env`, never in chat or Git.
-4. **Set up real email OTP** in `backend\.env`:
-   ```
-   MAIL_DEV_MODE=false
-   MAIL_SERVER=smtp-relay.brevo.com
-   MAIL_PORT=587
-   MAIL_USE_TLS=true
-   MAIL_USE_SSL=false
-   MAIL_USERNAME=<your Brevo SMTP login, ends in @smtp-brevo.com>
-   MAIL_PASSWORD=<your NEW Brevo SMTP key>
-   MAIL_DEFAULT_SENDER=tutormatchai@gmail.com
-   ```
-   Restart the backend. Check that `tutormatchai@gmail.com` is a verified sender in Brevo. If email fails, go back to `MAIL_DEV_MODE=true`.
-5. **Run the two-account communication test** (Chrome plus emulator, or two Chrome windows: one normal and one Incognito):
-   - Student (Mark) in one window, tutor (John Paul) in the other.
-   - Mark already has a pending request to John Paul, so John Paul can accept it from Requests. Then both open the chat and send messages; each should appear on the other side within about 5 seconds.
-   - Mark proposes a session, John Paul accepts it, and then complete it.
-   - Try report and block, then unblock.
-6. **Create a brand-new account** through the app and verify it with the OTP.
-7. **Initialize Git** in `TutorMatch_Flutter` (`git init`), check that `git status` does not list `.env` or `backend/uploads`, then commit and push to your GitHub repository.
-8. **Before any demo on someone else's device or a public network:** change or remove the `demo1234` accounts and the `test1@example.test` account, and use HTTPS if it is ever hosted (release builds do not allow cleartext HTTP).
-9. **For your paper:** use the decisions (section 3), business rules (section 4), the evaluation table, the deviations list in `MIGRATION_PLAN.md`, and the known gaps below.
-
-### Known gaps versus the original
-
-- No reCAPTCHA (lockout and rate limiting replace it).
-- Notifications are in-app only (no push).
-- No calls, chat attachments, saved profiles, reviews or tutor verification.
-- Password-reset links in dev mode come from the backend console or `outbox.log`.
-- No automated Flutter tests (only `flutter analyze`).
-
----
-
-## 10. Copilot prompts to reuse when needed
-
-### Make the web app survive bad browser storage
-
-```
-On Chrome (web) the app crashes at startup with "RethrownDartError: OperationError" from flutter_secure_storage, caused by stale or undecryptable stored data. Fix it in /app only:
-1. Wrap every token read and write in token_storage.dart in try/catch. On any storage exception (including OperationError), delete all stored auth data (deleteAll), treat the user as signed out, and continue to the login screen instead of crashing.
-2. Make sure the auth bootstrap in main/auth_controller handles this error path and always sets initialized = true.
-3. Note in the README that browser storage is weaker than Android's.
-4. Run flutter analyze and flutter build web. Do not start, stop, or taskkill the backend or the emulator.
-Report briefly. Change nothing else.
-```
-
-### Diagnose "Cannot reach TutorMatch" on signup or login
-
-```
-In Chrome the app shows "Cannot reach TutorMatch. Check your connection and try again." at Create account and at login. Investigate in /app and /backend without starting, stopping, or taskkilling the backend or the emulator:
-1. Show which base URL the web build uses (api_client.dart) and confirm it is http://localhost:8080 on web.
-2. Make the error handling distinguish a network failure, a CORS failure, a timeout, and a server error, and show a specific message for each.
-3. Check whether POST /api/auth/register can hang when MAIL_DEV_MODE=false (SMTP unreachable or slow). If it can, add a send timeout (about 10 seconds) so signup returns, logs the failure, and still lets the user use "Resend code".
-4. Add a test for the timeout behavior. Run dart analyze, dart test and flutter analyze.
-Report briefly.
-```
-
----
-
-## 11. Security reminders
-
-- Never paste passwords, SMTP keys, JWT secrets or `backend\.env` contents into chats, screenshots or Git.
-- `backend\.env` holds the database passwords, `JWT_SECRET`, `OTP_PEPPER` and the mail credentials. It is gitignored. Keep a private backup of the values you cannot regenerate (the `postgres` and `tutormatch_app` passwords).
-- If you forget the `postgres` password, reset it with pgAdmin (`ALTER USER postgres PASSWORD '...';`). Your local server currently accepts local connections without checking it.
+The existing `backend/` Dart implementation, migrations, and `reference/` materials are retained for reference. Keep local `.env` files private and never change the authoritative PostgreSQL schema without an approved migration plan.

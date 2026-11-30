@@ -78,7 +78,7 @@ class _SafetyReportDialogState extends ConsumerState<SafetyReportDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (_error != null)
-              Text(_error!, style: const TextStyle(color: AppColors.error)),
+              Text(_error!, style: TextStyle(color: context.appPalette.error)),
             DropdownButtonFormField<String>(
               initialValue: _reason,
               decoration: const InputDecoration(labelText: 'Reason'),
@@ -216,7 +216,7 @@ class _BlockedUsersScreenState extends ConsumerState<BlockedUsersScreen> {
                     margin: const EdgeInsets.only(bottom: 10),
                     child: ListTile(
                       leading: CircleAvatar(
-                        backgroundColor: AppColors.creamBorder,
+                        backgroundColor: context.appPalette.creamBorder,
                         child: Text(
                           (block['name']?.toString() ?? '?')
                               .substring(0, 1)

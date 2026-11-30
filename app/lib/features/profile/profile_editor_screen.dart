@@ -332,279 +332,328 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
           ? const Center(child: CircularProgressIndicator())
           : _error != null && _subjects.isEmpty
           ? AppError(_error!, onRetry: _loadProfile)
-          : Form(
-              key: _formKey,
-              child: ListView(
-                children: [
-                  if (_error != null) _ErrorBox(_error!),
-                  _photoPicker(),
-                  const SizedBox(height: 18),
-                  const SectionHeading('About you'),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextFormField(
-                          controller: _firstName,
-                          decoration: const InputDecoration(
-                            labelText: 'First name',
+          : Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1020),
+                child: Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(
+                      MediaQuery.sizeOf(context).width < 700 ? 16 : 24,
+                    ),
+                    child: Form(
+                      key: _formKey,
+                      child: ListView(
+                        children: [
+                          if (_error != null) _ErrorBox(_error!),
+                          _photoPicker(),
+                          const SizedBox(height: 18),
+                          const SectionHeading('About you'),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _firstName,
+                                  decoration: const InputDecoration(
+                                    labelText: 'First name',
+                                  ),
+                                  validator: _requiredValidator,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _lastName,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Last name',
+                                  ),
+                                  validator: _requiredValidator,
+                                ),
+                              ),
+                            ],
                           ),
-                          validator: _requiredValidator,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextFormField(
-                          controller: _lastName,
-                          decoration: const InputDecoration(
-                            labelText: 'Last name',
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _middleName,
+                            decoration: const InputDecoration(
+                              labelText: 'Middle name (optional)',
+                            ),
                           ),
-                          validator: _requiredValidator,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _middleName,
-                    decoration: const InputDecoration(
-                      labelText: 'Middle name (optional)',
-                    ),
-                  ),
-                  TextFormField(
-                    controller: _headline,
-                    maxLength: 120,
-                    decoration: const InputDecoration(labelText: 'Headline'),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _bio,
-                    minLines: 3,
-                    maxLines: 5,
-                    maxLength: 600,
-                    decoration: const InputDecoration(labelText: 'Short bio'),
-                    validator: (value) => (value?.trim().length ?? 0) < 10
-                        ? 'Write at least 10 characters.'
-                        : null,
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    initialValue: _gender,
-                    decoration: const InputDecoration(labelText: 'Gender'),
-                    items: const [
-                      DropdownMenuItem(value: 'female', child: Text('Female')),
-                      DropdownMenuItem(value: 'male', child: Text('Male')),
-                      DropdownMenuItem(value: 'other', child: Text('Other')),
-                      DropdownMenuItem(
-                        value: 'prefer_not_to_say',
-                        child: Text('Prefer not to say'),
-                      ),
-                    ],
-                    onChanged: (value) =>
-                        setState(() => _gender = value ?? _gender),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _phone,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(labelText: 'Phone'),
-                  ),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: _showPhone,
-                    onChanged: (value) =>
-                        setState(() => _showPhone = value ?? false),
-                    title: const Text('Show my phone to accepted matches'),
-                    controlAffinity: ListTileControlAffinity.leading,
-                  ),
-                  TextFormField(
-                    controller: _addressLine,
-                    decoration: const InputDecoration(
-                      labelText: 'Street address (private)',
-                    ),
-                  ),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: _showAddress,
-                    onChanged: (value) =>
-                        setState(() => _showAddress = value ?? false),
-                    title: const Text('Show my address to accepted matches'),
-                    controlAffinity: ListTileControlAffinity.leading,
-                  ),
-                  TextFormField(
-                    controller: _province,
-                    decoration: const InputDecoration(labelText: 'Province'),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _postalCode,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Postal code'),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _school,
-                    decoration: const InputDecoration(
-                      labelText: 'School or institution',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextFormField(
-                          controller: _gradeLevel,
-                          decoration: const InputDecoration(
-                            labelText: 'Grade or level',
+                          TextFormField(
+                            controller: _headline,
+                            maxLength: 120,
+                            decoration: const InputDecoration(
+                              labelText: 'Headline',
+                            ),
                           ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextFormField(
-                          controller: _course,
-                          decoration: const InputDecoration(
-                            labelText: 'Course or subject',
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _bio,
+                            minLines: 3,
+                            maxLines: 5,
+                            maxLength: 600,
+                            decoration: const InputDecoration(
+                              labelText: 'Short bio',
+                            ),
+                            validator: (value) =>
+                                (value?.trim().length ?? 0) < 10
+                                ? 'Write at least 10 characters.'
+                                : null,
                           ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _education,
-                    decoration: const InputDecoration(
-                      labelText: 'Education (optional)',
-                    ),
-                  ),
-                  if (_profileRole == 'tutor') ...[
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _experienceYears,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Years of experience',
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _barangay,
-                    decoration: const InputDecoration(labelText: 'Barangay'),
-                    validator: _requiredValidator,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _city,
-                    decoration: const InputDecoration(
-                      labelText: 'City or municipality',
-                    ),
-                    validator: _requiredValidator,
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    initialValue: _format,
-                    decoration: const InputDecoration(
-                      labelText: 'Session format',
-                    ),
-                    items: const [
-                      DropdownMenuItem(value: 'online', child: Text('Online')),
-                      DropdownMenuItem(
-                        value: 'in_person',
-                        child: Text('In person'),
-                      ),
-                      DropdownMenuItem(value: 'both', child: Text('Both')),
-                    ],
-                    onChanged: (value) =>
-                        setState(() => _format = value ?? _format),
-                  ),
-                  const SizedBox(height: 20),
-                  const SectionHeading('Subjects and level'),
-                  TextField(
-                    controller: _subjectSearch,
-                    textInputAction: TextInputAction.search,
-                    decoration: InputDecoration(
-                      labelText: 'Find a subject',
-                      suffixIcon: IconButton(
-                        onPressed: () => _searchSubjects(_subjectSearch.text),
-                        icon: const Icon(Icons.search),
-                      ),
-                    ),
-                    onSubmitted: _searchSubjects,
-                  ),
-                  const SizedBox(height: 10),
-                  if (_subjectResults.isEmpty)
-                    const Text('No matching subjects.')
-                  else
-                    ..._subjectResults.map(_subjectTile),
-                  const SizedBox(height: 18),
-                  const SectionHeading('Learning style'),
-                  _tagSelector(_styleOptions, _styleTags),
-                  const SizedBox(height: 18),
-                  const SectionHeading('Learning goal'),
-                  _tagSelector(_goalOptions, _goalTags),
-                  const SizedBox(height: 18),
-                  const SectionHeading('Availability'),
-                  for (var index = 0; index < _slots.length; index++)
-                    _availabilityRow(index),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      onPressed: () => setState(
-                        () => _slots.add(
-                          _AvailabilitySlot('mon', '18:00', '20:00'),
-                        ),
-                      ),
-                      icon: const Icon(Icons.add),
-                      label: const Text('Add a time'),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  if (_profileRole == 'tutor') ...[
-                    const SectionHeading('Hourly rate'),
-                    TextFormField(
-                      controller: _rate,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Rate in PHP per hour',
-                      ),
-                      validator: _moneyValidator,
-                    ),
-                  ] else ...[
-                    const SectionHeading('Budget per hour'),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _budgetMin,
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<String>(
+                            initialValue: _gender,
+                            decoration: const InputDecoration(
+                              labelText: 'Gender',
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                value: 'female',
+                                child: Text('Female'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'male',
+                                child: Text('Male'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'other',
+                                child: Text('Other'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'prefer_not_to_say',
+                                child: Text('Prefer not to say'),
+                              ),
+                            ],
+                            onChanged: (value) =>
+                                setState(() => _gender = value ?? _gender),
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _phone,
+                            keyboardType: TextInputType.phone,
+                            decoration: const InputDecoration(
+                              labelText: 'Phone',
+                            ),
+                          ),
+                          CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            value: _showPhone,
+                            onChanged: (value) =>
+                                setState(() => _showPhone = value ?? false),
+                            title: const Text(
+                              'Show my phone to accepted matches',
+                            ),
+                            controlAffinity: ListTileControlAffinity.leading,
+                          ),
+                          TextFormField(
+                            controller: _addressLine,
+                            decoration: const InputDecoration(
+                              labelText: 'Street address (private)',
+                            ),
+                          ),
+                          CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            value: _showAddress,
+                            onChanged: (value) =>
+                                setState(() => _showAddress = value ?? false),
+                            title: const Text(
+                              'Show my address to accepted matches',
+                            ),
+                            controlAffinity: ListTileControlAffinity.leading,
+                          ),
+                          TextFormField(
+                            controller: _province,
+                            decoration: const InputDecoration(
+                              labelText: 'Province',
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _postalCode,
                             keyboardType: TextInputType.number,
                             decoration: const InputDecoration(
-                              labelText: 'Minimum PHP',
+                              labelText: 'Postal code',
                             ),
-                            validator: _moneyValidator,
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextFormField(
-                            controller: _budgetMax,
-                            keyboardType: TextInputType.number,
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _school,
                             decoration: const InputDecoration(
-                              labelText: 'Maximum PHP',
+                              labelText: 'School or institution',
                             ),
-                            validator: _moneyValidator,
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _gradeLevel,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Grade or level',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _course,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Course or subject',
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _education,
+                            decoration: const InputDecoration(
+                              labelText: 'Education (optional)',
+                            ),
+                          ),
+                          if (_profileRole == 'tutor') ...[
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              controller: _experienceYears,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'Years of experience',
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _barangay,
+                            decoration: const InputDecoration(
+                              labelText: 'Barangay',
+                            ),
+                            validator: _requiredValidator,
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _city,
+                            decoration: const InputDecoration(
+                              labelText: 'City or municipality',
+                            ),
+                            validator: _requiredValidator,
+                          ),
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<String>(
+                            initialValue: _format,
+                            decoration: const InputDecoration(
+                              labelText: 'Session format',
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                value: 'online',
+                                child: Text('Online'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'in_person',
+                                child: Text('In person'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'both',
+                                child: Text('Both'),
+                              ),
+                            ],
+                            onChanged: (value) =>
+                                setState(() => _format = value ?? _format),
+                          ),
+                          const SizedBox(height: 20),
+                          const SectionHeading('Subjects and level'),
+                          TextField(
+                            controller: _subjectSearch,
+                            textInputAction: TextInputAction.search,
+                            decoration: InputDecoration(
+                              labelText: 'Find a subject',
+                              suffixIcon: IconButton(
+                                onPressed: () =>
+                                    _searchSubjects(_subjectSearch.text),
+                                icon: const Icon(Icons.search),
+                              ),
+                            ),
+                            onSubmitted: _searchSubjects,
+                          ),
+                          const SizedBox(height: 10),
+                          if (_subjectResults.isEmpty)
+                            const Text('No matching subjects.')
+                          else
+                            ..._subjectResults.map(_subjectTile),
+                          const SizedBox(height: 18),
+                          const SectionHeading('Learning style'),
+                          _tagSelector(_styleOptions, _styleTags),
+                          const SizedBox(height: 18),
+                          const SectionHeading('Learning goal'),
+                          _tagSelector(_goalOptions, _goalTags),
+                          const SizedBox(height: 18),
+                          const SectionHeading('Availability'),
+                          for (var index = 0; index < _slots.length; index++)
+                            _availabilityRow(index),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              onPressed: () => setState(
+                                () => _slots.add(
+                                  _AvailabilitySlot('mon', '18:00', '20:00'),
+                                ),
+                              ),
+                              icon: const Icon(Icons.add),
+                              label: const Text('Add a time'),
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          if (_profileRole == 'tutor') ...[
+                            const SectionHeading('Hourly rate'),
+                            TextFormField(
+                              controller: _rate,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'Rate in PHP per hour',
+                              ),
+                              validator: _moneyValidator,
+                            ),
+                          ] else ...[
+                            const SectionHeading('Budget per hour'),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextFormField(
+                                    controller: _budgetMin,
+                                    keyboardType: TextInputType.number,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Minimum PHP',
+                                    ),
+                                    validator: _moneyValidator,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: TextFormField(
+                                    controller: _budgetMax,
+                                    keyboardType: TextInputType.number,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Maximum PHP',
+                                    ),
+                                    validator: _moneyValidator,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                          const SizedBox(height: 22),
+                          BusyButton(
+                            label: widget.onboarding
+                                ? 'Finish setup'
+                                : 'Save changes',
+                            busy: _saving,
+                            onPressed: _save,
+                          ),
+                          const SizedBox(height: 24),
+                        ],
+                      ),
                     ),
-                  ],
-                  const SizedBox(height: 22),
-                  BusyButton(
-                    label: widget.onboarding ? 'Finish setup' : 'Save changes',
-                    busy: _saving,
-                    onPressed: _save,
                   ),
-                  const SizedBox(height: 24),
-                ],
+                ),
               ),
             ),
     );
@@ -616,7 +665,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
       children: [
         CircleAvatar(
           radius: 34,
-          backgroundColor: AppColors.creamBorder,
+          backgroundColor: context.appPalette.creamBorder,
           backgroundImage: imageUrl == null || imageUrl.isEmpty
               ? null
               : NetworkImage(
@@ -833,10 +882,10 @@ class _ErrorBox extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.error.withValues(alpha: 0.08),
+        color: context.appPalette.error.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Text(message, style: const TextStyle(color: AppColors.error)),
+      child: Text(message, style: TextStyle(color: context.appPalette.error)),
     );
   }
 }

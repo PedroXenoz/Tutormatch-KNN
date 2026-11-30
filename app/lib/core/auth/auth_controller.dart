@@ -58,19 +58,21 @@ class AuthController extends Notifier<AuthState> {
     required String email,
     required String password,
     required bool remember,
+    String? captchaToken,
   }) async {
     state = const AuthState(initialized: true, busy: true);
     try {
+      final requestData = {
+        'email': email.trim(),
+        'password': password,
+        'remember': remember,
+      };
+      if (captchaToken != null) {
+        requestData['captchaToken'] = captchaToken;
+      }
       final response = await ref
           .read(apiClientProvider)
-          .post(
-            '/api/auth/login',
-            data: {
-              'email': email.trim(),
-              'password': password,
-              'remember': remember,
-            },
-          );
+          .post('/api/auth/login', data: requestData);
       await _acceptSession(response);
     } finally {
       if (state.busy) state = const AuthState(initialized: true);

@@ -182,33 +182,83 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           'Search when you are ready. Results are never shown automatically.',
       child: ListView(
         children: [
-          TextField(
-            controller: _query,
-            textInputAction: TextInputAction.search,
-            decoration: InputDecoration(
-              labelText: 'Subject or keyword',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: IconButton(
-                tooltip: 'Show filters',
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxWidth < 620;
+              final searchField = TextField(
+                controller: _query,
+                textInputAction: TextInputAction.search,
+                decoration: const InputDecoration(
+                  labelText: 'Subject or keyword',
+                  prefixIcon: Icon(Icons.search_rounded),
+                ),
+                onSubmitted: (_) => _search(),
+              );
+              final searchButton = BusyButton(
+                label: 'Search',
+                busy: _searching,
+                onPressed: () => _search(),
+              );
+              final filterButton = OutlinedButton.icon(
                 onPressed: () =>
                     setState(() => _filtersExpanded = !_filtersExpanded),
                 icon: Icon(
-                  _filtersExpanded ? Icons.tune : Icons.filter_alt_outlined,
+                  _filtersExpanded
+                      ? Icons.tune_rounded
+                      : Icons.filter_list_rounded,
                 ),
-              ),
-            ),
-            onSubmitted: (_) => _search(),
+                label: const Text('Filters'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52),
+                ),
+              );
+              if (compact) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    searchField,
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(child: searchButton),
+                        const SizedBox(width: 10),
+                        Expanded(child: filterButton),
+                      ],
+                    ),
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: searchField),
+                  const SizedBox(width: 12),
+                  SizedBox(width: 148, child: searchButton),
+                  const SizedBox(width: 10),
+                  SizedBox(width: 140, child: filterButton),
+                ],
+              );
+            },
           ),
           if (_filtersExpanded) ...[
             const SizedBox(height: 14),
-            _filterControls(isStudent),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Refine your match',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 14),
+                    _filterControls(isStudent),
+                  ],
+                ),
+              ),
+            ),
           ],
-          const SizedBox(height: 12),
-          BusyButton(
-            label: 'Search',
-            busy: _searching,
-            onPressed: () => _search(),
-          ),
+          const SizedBox(height: 18),
           if (_error != null) ...[
             const SizedBox(height: 12),
             AppError(
@@ -415,7 +465,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       ),
       child: Text(
         'We widened ${labels.join(', ')} to show more possible matches.',
-        style: const TextStyle(color: AppColors.ink),
+        style: TextStyle(color: context.appPalette.ink),
       ),
     );
   }
@@ -523,10 +573,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     padding: const EdgeInsets.only(bottom: 4),
                     child: Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.check_circle_outline,
                           size: 16,
-                          color: AppColors.success,
+                          color: context.appPalette.success,
                         ),
                         const SizedBox(width: 7),
                         Expanded(
@@ -620,7 +670,7 @@ class _Avatar extends StatelessWidget {
     final api = ProviderScope.containerOf(context).read(apiClientProvider);
     return CircleAvatar(
       radius: 25,
-      backgroundColor: AppColors.creamBorder,
+      backgroundColor: context.appPalette.creamBorder,
       backgroundImage: url == null || url.isEmpty
           ? null
           : NetworkImage(api.resolveMediaUrl(url)),
