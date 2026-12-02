@@ -106,6 +106,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 
   Future<void> _search({bool append = false}) async {
+    if (_searching) return;
+
     final role = ref.read(authControllerProvider).user?.role ?? 'student';
     final isStudent = role == 'student';
     final path = isStudent ? '/api/search/tutors' : '/api/search/students';
@@ -147,6 +149,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         _relaxedFilters = const [];
       }
     });
+    final searchTimer = Stopwatch()..start();
     try {
       final response = await ref
           .read(apiClientProvider)
@@ -168,6 +171,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     } on ApiFailure catch (error) {
       if (mounted) setState(() => _error = error.message);
     } finally {
+      final remaining = const Duration(milliseconds: 700) - searchTimer.elapsed;
+      if (remaining > Duration.zero) await Future<void>.delayed(remaining);
       if (mounted) setState(() => _searching = false);
     }
   }
@@ -274,6 +279,15 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           if (_submitted) ...[
             const SizedBox(height: 18),
             if (_relaxedFilters.isNotEmpty) _relaxedNotice(),
+            if (_searching)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: _SearchScanner(
+                  label: isStudent
+                      ? 'Searching for tutors...'
+                      : 'Searching for students...',
+                ),
+              ),
             if (!_searching && _error == null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
@@ -656,6 +670,159 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     if (barangay == null || barangay.isEmpty) return 'Location not shared';
     return city == null || city.isEmpty ? barangay : '$barangay, $city';
   }
+}
+
+class _SearchScanner extends StatefulWidget {
+  const _SearchScanner({required this.label});
+
+  final String label;
+
+  @override
+  State<_SearchScanner> createState() => _SearchScannerState();
+}
+
+class _SearchScannerState extends State<_SearchScanner>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      duration: const Duration(milliseconds: 1250),
+      vsync: this,
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.appPalette;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: palette.card,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: palette.creamBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.radar, color: palette.orange, size: 22),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.label,
+                      style: Theme.of(context).textTheme.bodyMedium
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      'Scanning profiles and matching preferences',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              AnimatedBuilder(
+                animation: _controller,
+                builder: (context, child) => Opacity(
+                  opacity: 0.45 + _controller.value * 0.55,
+                  child: child,
+                ),
+                child: Icon(
+                  Icons.auto_awesome_rounded,
+                  color: palette.orange,
+                  size: 18,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Container(
+            height: 12,
+            decoration: BoxDecoration(
+              color: palette.creamSoft,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: AnimatedBuilder(
+              animation: _controller,
+              builder: (context, child) => CustomPaint(
+                painter: _SearchScanPainter(
+                  progress: Curves.easeInOut.transform(_controller.value),
+                  scannerColor: palette.orange,
+                  gridColor: palette.creamBorder,
+                ),
+                child: child,
+              ),
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SearchScanPainter extends CustomPainter {
+  const _SearchScanPainter({
+    required this.progress,
+    required this.scannerColor,
+    required this.gridColor,
+  });
+
+  final double progress;
+  final Color scannerColor;
+  final Color gridColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final gridPaint = Paint()
+      ..color = gridColor.withValues(alpha: 0.75)
+      ..strokeWidth = 1;
+    for (var index = 1; index < 8; index++) {
+      final x = size.width * index / 8;
+      canvas.drawLine(Offset(x, 3), Offset(x, size.height - 3), gridPaint);
+    }
+
+    final scanX = size.width * (0.08 + progress * 0.84);
+    final beamLeft = scanX > 18 ? scanX - 18 : 0.0;
+    final beamRight = scanX + 18 < size.width ? scanX + 18 : size.width;
+    final beamRect = Rect.fromLTRB(beamLeft, 0, beamRight, size.height);
+    canvas.drawRect(
+      beamRect,
+      Paint()
+        ..shader = LinearGradient(
+          colors: [
+            scannerColor.withValues(alpha: 0),
+            scannerColor.withValues(alpha: 0.3),
+            scannerColor.withValues(alpha: 0),
+          ],
+        ).createShader(beamRect),
+    );
+    canvas.drawLine(
+      Offset(scanX, 0),
+      Offset(scanX, size.height),
+      Paint()
+        ..color = scannerColor
+        ..strokeWidth = 2,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_SearchScanPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.scannerColor != scannerColor ||
+      oldDelegate.gridColor != gridColor;
 }
 
 class _Avatar extends StatelessWidget {

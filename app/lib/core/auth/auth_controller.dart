@@ -1,9 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../network/api_client.dart';
 import '../providers.dart';
+
+const _sessionTokenReadTimeout = Duration(seconds: 5);
 
 class AuthUser {
   const AuthUser({
@@ -145,39 +148,53 @@ class AuthController extends Notifier<AuthState> {
   }
 
   Future<void> _restoreSession() async {
-    final storage = ref.read(tokenStorageProvider);
-    final access = await storage.readAccessToken();
-    final refresh = await storage.readRefreshToken();
-    if ((access == null || access.isEmpty) &&
-        (refresh == null || refresh.isEmpty)) {
-      state = const AuthState(initialized: true);
-      return;
-    }
     try {
-      final response = await ref.read(apiClientProvider).get('/api/auth/me');
-      final userData = response['user'];
-      if (userData is! Map) {
-        throw const FormatException('The session response has no user.');
-      }
-      final user = AuthUser.fromJson(_map(userData));
-      final onboardingRequired = response['onboardingRequired'] is bool
-          ? response['onboardingRequired'] as bool
-          : !(await _isProfileComplete());
-      state = AuthState(
-        initialized: true,
-        user: user,
-        onboardingRequired: onboardingRequired,
-      );
-    } on ApiFailure catch (error) {
-      if (error.statusCode == 401) {
-        await storage.clear();
+      final storage = ref.read(tokenStorageProvider);
+      final tokens = await Future.wait<String?>([
+        storage.readAccessToken(),
+        storage.readRefreshToken(),
+      ]).timeout(_sessionTokenReadTimeout);
+      final access = tokens[0];
+      final refresh = tokens[1];
+      if ((access == null || access.isEmpty) &&
+          (refresh == null || refresh.isEmpty)) {
         state = const AuthState(initialized: true);
-      } else {
+        return;
+      }
+
+      try {
+        final response = await ref.read(apiClientProvider).get('/api/auth/me');
+        final userData = response['user'];
+        if (userData is! Map) {
+          throw const FormatException('The session response has no user.');
+        }
+        final user = AuthUser.fromJson(_map(userData));
+        final onboardingRequired = response['onboardingRequired'] is bool
+            ? response['onboardingRequired'] as bool
+            : !(await _isProfileComplete());
+        state = AuthState(
+          initialized: true,
+          user: user,
+          onboardingRequired: onboardingRequired,
+        );
+      } on ApiFailure catch (error) {
+        if (error.statusCode == 401) {
+          await storage.clear().timeout(_sessionTokenReadTimeout);
+          state = const AuthState(initialized: true);
+        } else {
+          state = AuthState(initialized: true, startupError: error.message);
+        }
+      } on FormatException catch (error) {
+        await storage.clear().timeout(_sessionTokenReadTimeout);
         state = AuthState(initialized: true, startupError: error.message);
       }
-    } on FormatException catch (error) {
-      await storage.clear();
-      state = AuthState(initialized: true, startupError: error.message);
+    } on Object catch (error, stackTrace) {
+      debugPrint('Could not restore saved session: $error\n$stackTrace');
+      state = const AuthState(
+        initialized: true,
+        startupError:
+            "We couldn't restore your saved session. Please sign in again.",
+      );
     }
   }
 

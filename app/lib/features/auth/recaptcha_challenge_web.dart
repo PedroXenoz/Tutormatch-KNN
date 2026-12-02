@@ -5,8 +5,6 @@ import 'dart:ui_web' as ui;
 import 'package:flutter/material.dart';
 import 'package:web/web.dart' as web;
 
-import 'recaptcha_html.dart';
-
 int _nextViewId = 0;
 
 class RecaptchaChallenge extends StatefulWidget {
@@ -36,8 +34,11 @@ class _RecaptchaChallengeState extends State<RecaptchaChallenge> {
   void initState() {
     super.initState();
     _viewType = 'tutormatch-recaptcha-${_nextViewId++}';
+    final recaptchaUri = Uri.base
+        .resolve('recaptcha.html')
+        .replace(queryParameters: {'sitekey': widget.siteKey});
     _frame = web.HTMLIFrameElement()
-      ..srcdoc = buildRecaptchaHtml(widget.siteKey).toJS
+      ..src = recaptchaUri.toString()
       ..style.border = '0'
       ..style.width = '304px'
       ..style.height = '100px'

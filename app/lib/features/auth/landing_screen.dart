@@ -410,6 +410,12 @@ class _HeroSection extends StatelessWidget {
                                 ),
                               ),
                               const SizedBox(height: 32),
+                              Text(
+                                'Choose your path to get started:',
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                              const SizedBox(height: 12),
                               Wrap(
                                 spacing: 12,
                                 runSpacing: 12,

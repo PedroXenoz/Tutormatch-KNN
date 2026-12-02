@@ -175,9 +175,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 onError: _onCaptchaError,
               ),
               if (_captchaToken != null)
-                const Row(
+                Row(
                   children: [
-                    Icon(Icons.check_circle, color: Colors.green, size: 18),
+                    Icon(
+                      Icons.check_circle,
+                      color: context.appPalette.success,
+                      size: 18,
+                    ),
                     SizedBox(width: 8),
                     Text('Verification complete'),
                   ],
@@ -266,7 +270,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final auth = ref.watch(authControllerProvider);
     return _AuthLayout(
       title: 'Welcome back',
-      description: 'Sign in to continue your learning journey.',
+      description: 'Sign in with the email and password you registered with.',
       footer: Wrap(
         alignment: WrapAlignment.center,
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -510,9 +514,14 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
     };
     final description = switch (_step) {
       0 =>
-        'Choose your role and create the account you will use on TutorMatch.',
-      1 => 'Share a few details to help people find the right learning match.',
-      _ => 'Pick three different questions to protect access to your account.',
+        'Choose Student to find a tutor or Tutor to offer lessons, then '
+            'create your login.',
+      1 =>
+        'Add details about you, your location, and availability so people '
+            'can find a good match.',
+      _ =>
+        'Choose three different recovery questions to help protect your '
+            'account.',
     };
 
     return Scaffold(
@@ -575,7 +584,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            'Everything we need, in one sign-up.',
+                            'Create your account in 3 steps.',
                             style: Theme.of(context).textTheme.headlineLarge
                                 ?.copyWith(
                                   fontFamily: 'InstrumentSerif',
@@ -592,9 +601,10 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                           ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 680),
                             child: Text(
-                              'Your account details and recovery questions are '
-                              'collected here. After email verification, you '
-                              'can finish customizing your profile.',
+                              'Choose Student to find a tutor or Tutor to '
+                              'offer lessons. Complete the three steps, then '
+                              'verify your email to activate your account. '
+                              'You can customize your profile afterward.',
                               style: Theme.of(context).textTheme.bodyMedium
                                   ?.copyWith(
                                     color: context.appPalette.muted,
@@ -885,7 +895,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
             controller: _first,
             textCapitalization: TextCapitalization.words,
             decoration: const InputDecoration(labelText: 'First name'),
-            validator: _requiredValidator,
+            validator: (value) => _nameValidator(value, isRequired: true),
           ),
           TextFormField(
             controller: _middle,
@@ -893,12 +903,13 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
             decoration: const InputDecoration(
               labelText: 'Middle name (optional)',
             ),
+            validator: _nameValidator,
           ),
           TextFormField(
             controller: _last,
             textCapitalization: TextCapitalization.words,
             decoration: const InputDecoration(labelText: 'Last name'),
-            validator: _requiredValidator,
+            validator: (value) => _nameValidator(value, isRequired: true),
           ),
         ]),
         const SizedBox(height: 14),
@@ -1932,3 +1943,14 @@ class _RecoveryQuestionField extends StatelessWidget {
 
 String? _requiredValidator(String? value) =>
     value == null || value.trim().isEmpty ? 'This field is required.' : null;
+
+String? _nameValidator(String? value, {bool isRequired = false}) {
+  final name = value?.trim() ?? '';
+  if (name.isEmpty) {
+    return isRequired ? 'This field is required.' : null;
+  }
+  if (RegExp(r'[0-9]').hasMatch(name)) {
+    return 'Names cannot contain numbers.';
+  }
+  return null;
+}

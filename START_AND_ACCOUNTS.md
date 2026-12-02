@@ -1,58 +1,22 @@
-# Starting TutorMatch and Demo Accounts
+# Start TutorMatch and Demo Accounts
 
-TutorMatch runs as two parts: a Dart Frog backend on the Windows PC and an
-Android Flutter app on the emulator. PostgreSQL and the backend stay on the PC;
-the emulator connects to the backend at `10.0.2.2`.
+## Start the website
 
-For first-time PostgreSQL setup, environment configuration, migrations, and
-troubleshooting, see the root [README.md](./README.md).
+Follow [RUN_SYSTEM.md](./RUN_SYSTEM.md) to start PostgreSQL, the Flask API,
+and the Flutter website. This note covers optional demo-account setup.
 
-## Start the backend
+## Create demo accounts
 
-1. Make sure the local PostgreSQL service is running and the `tutormatch`
-   database has been created and migrated.
-2. Ensure `backend\.env` is configured locally with the runtime database
-   settings. Do not copy passwords or secrets into this document.
-3. In a PowerShell window, start the backend:
-
-   ```powershell
-   cd C:\Users\John Russel\Desktop\TutorMatch_Flutter\backend
-   dart_frog dev --hostname 0.0.0.0 --port 8080
-   ```
-
-4. In another PowerShell window, check that it is responding:
-
-   ```powershell
-   curl.exe http://127.0.0.1:8080/health
-   ```
-
-## Start the Android app
-
-1. Start the Android emulator from Android Studio Device Manager. The configured
-   emulator is `emulator-5554`.
-2. In a separate PowerShell window, run:
-
-   ```powershell
-   cd C:\Users\John Russel\Desktop\TutorMatch_Flutter\app
-   flutter run -d emulator-5554 --dart-define=API_BASE_URL=http://10.0.2.2:8080
-   ```
-
-   If the emulator has a different device ID, check it with `flutter devices`
-   and substitute that ID. A physical Android device must use the PC's
-   reachable LAN IP instead of `10.0.2.2`.
-
-## Seed demo accounts
-
-From `backend`, run the seeder once migrations are applied:
+After the database has been migrated, run the seeder from a separate
+PowerShell terminal:
 
 ```powershell
-cd C:\Users\John Russel\Desktop\TutorMatch_Flutter\backend
-dart run bin\seed_demo.dart
+Set-Location C:\Users\pedro\Documents\tutormatch_ai\backend_flask
+.\.venv\Scripts\python.exe seed_demo.py
 ```
 
-The seeder is idempotent. It creates or updates the eight fictional accounts
-below from the reference seed fixture. All eight are email-verified and use
-the password `demo1234`.
+The seeder creates or updates the eight fictional accounts below. The demo
+password for all of them is `demo1234`.
 
 | Name | Role | Email |
 |---|---|---|
@@ -65,14 +29,10 @@ the password `demo1234`.
 | Shaira Mae Bautista | Student | `shaira@example.test` |
 | Reymart Salazar | Student | `reymart@example.test` |
 
-Use Ana to test the student experience and Maria to test the tutor experience.
+Use Ana to check the student experience and Maria to check the tutor
+experience. These demo accounts are email-verified, and their `@example.test`
+addresses cannot receive email.
 
-### Other test accounts
-
-`test1@example.test` is a manually registered test account from earlier API
-checks; it is not created by the demo seeder, and its password may have changed.
-The seeder's `--reset` option preserves this address while resetting other
-`@example.test` accounts.
-
-Accounts registered through the app's sign-up flow are separate from these
-seeded demo accounts.
+`test1@example.test` is a separate account from earlier API testing. It is not
+created by the demo seeder, and its password may have changed. Accounts
+registered through the website are also separate from these demo accounts.

@@ -52,8 +52,21 @@ Only accounts with `@example.test` emails are included in the evaluation pool. R
 | `subject_only` | Matching subject and level, then verification and name |
 | `popularity` | Number of requests involving the candidate, then profile completeness |
 | `random` | Uniform shuffle with a fixed seed (`42`) for reproducibility |
+| `knn_content_based` | K-nearest-neighbor relevance prediction using the existing five weighted match-breakdown features |
 
-All models use the same candidate pool and the same relevance labels.
+All models use the same candidate pools and relevance labels. KNN uses
+leave-one-query-out evaluation: each query is ranked using labeled
+query/candidate examples from the other queries, never its own labels. It uses
+`k = 3`, Euclidean distance over the five match-breakdown features, and the
+mean relevance label of the nearest examples. Examples tied at the k-th
+distance are all included. Tied candidate predictions preserve the current
+weighted ranker's order. These features reuse the current weighted ranker's
+breakdown; KNN does not yet learn feature weights or introduce new profile
+signals.
+
+The KNN result is an offline experiment only. It does not change production
+search ranking. The current hand-labeled set is small, so its KNN metrics are
+exploratory and should not be treated as evidence of generalization.
 
 ## 5. Metrics
 
@@ -65,6 +78,10 @@ All models use the same candidate pool and the same relevance labels.
 Because the demo pool is small, precision@3 and precision@5 use a fixed denominator. A query with one candidate can therefore score only `1/3` at P@3 and `1/5` at P@5 even when the single result is relevant. P@1 and MRR are the most informative metrics for this pilot dataset.
 
 ## 6. Current results
+
+The table below is a historical snapshot from 2026-11-10, before the KNN
+baseline was added. Fresh runs include `knn_content_based`; compare it with
+the other models from the same run rather than with this frozen snapshot.
 
 Run:
 
@@ -104,6 +121,14 @@ random           | 0.4444 | 0.3703 | 0.2222 | 0.7222
 - Popularity and random baselines fail on several two-candidate queries, so their P@1 and MRR are lower.
 - P@3 and P@5 are identical across models because every relevant candidate already appears in the top three. With four demo profiles per role, most pools contain only one to three compatible candidates.
 - These results are a sanity check, not evidence of superiority over a large-scale search system. The strongest defensible claim is that the current ranker preserves subject relevance while adding the other product signals.
+
+### KNN pilot run (2026-12-02)
+
+The leave-one-query-out KNN run on the current nine-query demo set scored
+P@1 `1.0`, P@3 `0.3703`, P@5 `0.2222`, and MRR `1.0`. The current weighted
+ranker scored the same on that run, so KNN did not improve ranking quality on
+this small set. Treat this as a pipeline check, not evidence to replace the
+production ranker.
 
 ## 7. Live interaction metrics
 

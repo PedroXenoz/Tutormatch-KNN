@@ -1,13 +1,15 @@
 """
 TutorMatch A.I. evaluation script.
 
-This script compares the current weighted ranker with three simple
-baselines on the hand-labelled demo relevance set in
+This script compares the current weighted ranker with simple baselines,
+including an offline content-based KNN model, on the hand-labelled demo
+relevance set in
 ``mock/evaluation_labels.json``:
 
 * subject-only: rank by subject/level match, then profile completeness
 * random: shuffle with a fixed seed
 * popularity: rank by how many requests a candidate has received
+* content-based KNN: predict relevance from other labeled queries' match features
 
 It also prints live interaction metrics from PostgreSQL (request acceptance,
 session completion, messages, and safety reports).
@@ -32,6 +34,11 @@ sys.path.insert(0, str(BASE_DIR))
 
 import app  # noqa: E402
 import db  # noqa: E402
+from knn_ranking import (  # noqa: E402
+    DEFAULT_K as KNN_K,
+    leave_one_query_out_rankings,
+    match_features,
+)
 
 DEFAULT_LABELS = BASE_DIR / "mock" / "evaluation_labels.json"
 TOP_KS = (1, 3, 5)
@@ -249,6 +256,7 @@ def main():
     completeness = completeness_map()
     demo_ids = demo_user_ids()
     records = []
+    knn_queries = []
     aggregates = defaultdict(lambda: {f"p@{k}": [] for k in TOP_KS})
     aggregates["mrr"] = defaultdict(list)
 
@@ -269,15 +277,27 @@ def main():
         total, results, _relaxed, _suggestions = app._run_search(
             viewer, params, soft_subject=True
         )
-        pool = [
-            result["profile"]
+        pool_results = [
+            result
             for result in results
             if result["profile"]["userId"] in demo_ids
         ]
+        pool = [result["profile"] for result in pool_results]
         current_ids = [profile["userId"] for profile in pool]
         relevant_ids = {
             user_by_email(email)["id"] for email in label.get("relevant", [])
         }
+        knn_queries.append({
+            "id": label["id"],
+            "candidates": [
+                {
+                    "user_id": result["profile"]["userId"],
+                    "features": match_features(result["match"]),
+                    "relevant": result["profile"]["userId"] in relevant_ids,
+                }
+                for result in pool_results
+            ],
+        })
 
         rankings = {
             "current_weighted": current_ids,
@@ -335,6 +355,33 @@ def main():
             ]
         )
 
+    knn_rankings = leave_one_query_out_rankings(knn_queries, k=KNN_K)
+    for index, query in enumerate(knn_queries):
+        ranked_candidates = knn_rankings[query["id"]]
+        ranked_ids = [candidate["user_id"] for candidate in ranked_candidates]
+        relevant_ids = {
+            candidate["user_id"]
+            for candidate in query["candidates"]
+            if candidate["relevant"]
+        }
+        metrics = {
+            f"precision@{k}": round(
+                precision_at(ranked_ids, relevant_ids, k), 4
+            )
+            for k in TOP_KS
+        }
+        metrics["mrr"] = round(reciprocal_rank(ranked_ids, relevant_ids), 4)
+
+        record = records[index]
+        record["rankings"]["knn_content_based"] = ranked_ids
+        record["metrics"]["knn_content_based"] = metrics
+        for k in TOP_KS:
+            aggregates["knn_content_based"][f"p@{k}"].append(
+                metrics[f"precision@{k}"]
+            )
+        aggregates["mrr"]["knn_content_based"].append(metrics["mrr"])
+        detail_rows[index].append(metrics["precision@1"])
+
     print("Per-query precision@1")
     print_table(
         detail_rows,
@@ -346,13 +393,20 @@ def main():
             "subject",
             "popular",
             "random",
+            "knn (LOQO)",
         ],
     )
     print()
 
     aggregate_rows = []
     aggregate_json = {}
-    for model in ("current_weighted", "subject_only", "popularity", "random"):
+    for model in (
+        "current_weighted",
+        "subject_only",
+        "popularity",
+        "random",
+        "knn_content_based",
+    ):
         row = [model]
         aggregate_json[model] = {}
         for k in TOP_KS:
@@ -403,6 +457,17 @@ def main():
     if args.json:
         output = {
             "labelsFile": str(args.labels),
+            "knn": {
+                "method": "leave_one_query_out",
+                "k": KNN_K,
+                "features": [
+                    "subject",
+                    "availability",
+                    "budget",
+                    "distance",
+                    "styleGoal",
+                ],
+            },
             "queries": records,
             "aggregate": aggregate_json,
             "liveMetrics": live,

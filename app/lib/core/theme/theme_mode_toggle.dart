@@ -25,19 +25,13 @@ class AppThemeModeController extends Notifier<ThemeMode> {
   }
 
   Future<void> toggle() async {
-    final previous = state;
-    final next = previous == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+    final next = state == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
     _userChangeGeneration++;
     state = next;
-    try {
-      await _storage.write(
-        key: _storageKey,
-        value: next == ThemeMode.dark ? 'dark' : 'light',
-      );
-    } on PlatformException {
-      state = previous;
-      rethrow;
-    }
+    await _storage.write(
+      key: _storageKey,
+      value: next == ThemeMode.dark ? 'dark' : 'light',
+    );
   }
 
   Future<void> _restorePreference() async {
