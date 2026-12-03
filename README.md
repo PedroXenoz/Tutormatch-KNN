@@ -11,9 +11,10 @@ TutorMatch is organized by system responsibility:
 | [`legacy/`](legacy/) | Archived Dart API and unused shared Dart package |
 | [`docs/`](docs/) | Setup guides, component documentation, and historical plans |
 
-The Flutter client calls the Flask API; the API connects to PostgreSQL. The
-KNN package is currently for offline evaluation and is not a separate runtime
-service. The archived Dart API is not used by the active application.
+The Flutter client calls the Flask API; the API connects to PostgreSQL. Tutor
+search uses the production KNN implementation in `backend/`; offline
+evaluation tools are in `machine_learning/`. The archived Dart API is not
+used by the active application.
 
 ## Local setup
 
@@ -43,7 +44,8 @@ Database-backed tests use `tutormatch_test`, not the runtime database.
 
 ## Deployment note
 
-Folder paths changed during the project reorganization. Update any hosting
-service root directories and build/start commands to point at `backend/` or
-`frontend/`, as appropriate. For Render API photo persistence, mount a disk
-and set `UPLOADS_DIR` to its mount path.
+`render.yaml` defines the free Render API and Flutter Web services. Use Neon
+for PostgreSQL, set the deployment secrets in Render, and build Android APKs
+with the deployed API URL. See the [backend](backend/README.md),
+[database](database/README.md), and [frontend](frontend/README.md) guides for
+setup steps and free-tier limitations.

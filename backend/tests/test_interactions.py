@@ -1,3 +1,4 @@
+from io import BytesIO
 import uuid
 from datetime import timedelta
 
@@ -444,6 +445,99 @@ def test_report_and_block_roll_back_together_on_failure(
         "SELECT status FROM match_requests WHERE id = %s",
         (pending_id,),
     )["status"] == "pending"
+
+
+def test_report_photos_are_private_and_visible_to_admin(
+    client,
+    monkeypatch,
+    phase4_accounts,
+    tmp_path,
+):
+    student = phase4_accounts["create"]("student")
+    tutor = phase4_accounts["create"]("tutor")
+    admin = phase4_accounts["create"]("admin")
+    student_headers = _login(client, student)
+    admin_headers = _login(client, admin)
+    photo = b"\x89PNG\r\n\x1a\nevidence"
+    monkeypatch.setitem(
+        flask_app.app.config,
+        "REPORT_STORAGE_DIR",
+        str(tmp_path),
+    )
+
+    created = client.post(
+        "/api/reports",
+        headers=student_headers,
+        data={
+            "reportedUserId": str(tutor["id"]),
+            "reason": "harassment",
+            "details": "Evidence attached.",
+            "photos": (BytesIO(photo), "evidence.png"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    assert created.status_code == 201
+    report_id = created.get_json()["reportId"]
+    assert created.get_json()["evidenceCount"] == 1
+    listed = client.get(
+        "/api/admin/reports?status=open",
+        headers=admin_headers,
+    )
+    assert listed.status_code == 200
+    report = next(
+        item for item in listed.get_json()["items"]
+        if item["id"] == report_id
+    )
+    evidence = report["evidence"][0]
+    assert evidence["content_type"] == "image/png"
+    assert evidence["file_size_bytes"] == len(photo)
+
+    private_path = (
+        f"/api/admin/reports/{report_id}/evidence/{evidence['id']}"
+    )
+    denied = client.get(private_path, headers=student_headers)
+    assert denied.status_code == 403
+    downloaded = client.get(private_path, headers=admin_headers)
+    assert downloaded.status_code == 200
+    assert downloaded.data == photo
+
+
+def test_report_rejects_oversized_and_non_image_photos(
+    client,
+    phase4_accounts,
+):
+    student = phase4_accounts["create"]("student")
+    tutor = phase4_accounts["create"]("tutor")
+    headers = _login(client, student)
+    form = {
+        "reportedUserId": str(tutor["id"]),
+        "reason": "other",
+    }
+
+    oversized = client.post(
+        "/api/reports",
+        headers=headers,
+        data={
+            **form,
+            "photos": (BytesIO(b"\x89PNG\r\n\x1a\n" + b"x" * (5 * 1024 * 1024)), "large.png"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert oversized.status_code == 400
+    assert "photos" in oversized.get_json()["error"]["fields"]
+
+    invalid = client.post(
+        "/api/reports",
+        headers=headers,
+        data={
+            **form,
+            "photos": (BytesIO(b"not an image"), "notes.png"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert invalid.status_code == 400
+    assert "photos" in invalid.get_json()["error"]["fields"]
 
 
 def test_analytics_filters_sensitive_payload_and_requires_admin(

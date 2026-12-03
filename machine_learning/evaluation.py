@@ -329,7 +329,7 @@ def main():
             )
 
         params = build_params(label, viewer["role"])
-        total, results, _relaxed, _suggestions = app._run_search(
+        total, results, _relaxed, _suggestions, _ranking = app._run_search(
             viewer, params, soft_subject=True
         )
         pool_results = [

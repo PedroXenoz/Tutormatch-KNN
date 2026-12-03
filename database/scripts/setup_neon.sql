@@ -1,0 +1,37 @@
+\set ON_ERROR_STOP on
+
+SELECT 'CREATE ROLE tutormatch_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT'
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tutormatch_app')
+\gexec
+
+ALTER ROLE tutormatch_app
+  LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+
+\password tutormatch_app
+
+SELECT format(
+  'GRANT CONNECT ON DATABASE %I TO tutormatch_app',
+  current_database()
+)
+\gexec
+
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO tutormatch_app;
+GRANT SELECT, INSERT, UPDATE, DELETE
+  ON ALL TABLES IN SCHEMA public TO tutormatch_app;
+GRANT USAGE, SELECT, UPDATE
+  ON ALL SEQUENCES IN SCHEMA public TO tutormatch_app;
+
+SELECT format(
+  'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public '
+  'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO tutormatch_app',
+  current_user
+)
+\gexec
+
+SELECT format(
+  'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public '
+  'GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO tutormatch_app',
+  current_user
+)
+\gexec

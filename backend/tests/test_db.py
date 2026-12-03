@@ -75,6 +75,39 @@ def test_connection_uses_postgres_test_database_and_dict_rows(monkeypatch):
     assert connection.statements == [("SET TIME ZONE 'UTC'", ())]
 
 
+def test_connection_uses_database_url_when_configured(monkeypatch):
+    database_url = (
+        "postgresql://test_user:test_password@db.example.test/tutormatch"
+        "?sslmode=require"
+    )
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    connection = FakeConnection()
+
+    with patch("db.psycopg.connect", return_value=connection) as connect:
+        assert db.get_connection() is connection
+
+    assert connect.call_args.args == (database_url,)
+    assert connect.call_args.kwargs == {"row_factory": dict_row}
+    assert connection.statements == [("SET TIME ZONE 'UTC'", ())]
+
+
+def test_explicit_database_uses_discrete_settings_even_with_database_url(
+    monkeypatch,
+):
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql://test_user:test_password@db.example.test/production",
+    )
+    monkeypatch.setenv("DB_NAME", "tutormatch")
+    connection = FakeConnection()
+
+    with patch("db.psycopg.connect", return_value=connection) as connect:
+        assert db.get_connection(database="tutormatch_test") is connection
+
+    assert connect.call_args.args == ()
+    assert connect.call_args.kwargs["dbname"] == "tutormatch_test"
+
+
 def test_live_postgres_connection_uses_test_database():
     row = db.query_one("SELECT current_database() AS database_name")
 

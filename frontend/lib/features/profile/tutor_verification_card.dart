@@ -16,7 +16,7 @@ class TutorVerificationCard extends ConsumerStatefulWidget {
 }
 
 class _TutorVerificationCardState extends ConsumerState<TutorVerificationCard> {
-  static const _maxFileBytes = 8 * 1024 * 1024;
+  static const _maxFileBytes = 5 * 1024 * 1024;
   final _note = TextEditingController();
 
   Map<String, dynamic>? _request;
@@ -81,7 +81,7 @@ class _TutorVerificationCardState extends ConsumerState<TutorVerificationCard> {
         return;
       }
       if (size > _maxFileBytes) {
-        setState(() => _error = 'Choose a file smaller than 8 MB.');
+        setState(() => _error = 'Choose a file no larger than 5 MB.');
         return;
       }
       final bytes = await file.readAsBytes();
@@ -163,11 +163,19 @@ class _TutorVerificationCardState extends ConsumerState<TutorVerificationCard> {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 8),
-            if (_verified)
-              const Text('Your tutor profile has been verified.')
-            else if (status == 'pending')
-              const Text('Your evidence is waiting for admin review.')
-            else if (status == 'rejected') ...[
+            if (_verified) ...[
+              const Chip(
+                avatar: Icon(Icons.verified, size: 18),
+                label: Text('Verified'),
+              ),
+              const Text('Your tutor profile has been verified.'),
+            ] else if (status == 'pending') ...[
+              const Chip(
+                avatar: Icon(Icons.hourglass_top, size: 18),
+                label: Text('Pending verification'),
+              ),
+              const Text('Your evidence is waiting for admin review.'),
+            ] else if (status == 'rejected') ...[
               const Text(
                 'Your previous evidence was not approved. You can submit updated evidence.',
               ),
@@ -189,7 +197,7 @@ class _TutorVerificationCardState extends ConsumerState<TutorVerificationCard> {
               OutlinedButton.icon(
                 onPressed: _uploading ? null : _chooseEvidence,
                 icon: const Icon(Icons.attach_file),
-                label: Text(_fileName ?? 'Choose PDF, JPG, or PNG (max 8 MB)'),
+                label: Text(_fileName ?? 'Choose PDF, JPG, or PNG (max 5 MB)'),
               ),
               const SizedBox(height: 8),
               TextField(

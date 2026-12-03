@@ -355,6 +355,15 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
                       key: _formKey,
                       child: ListView(
                         children: [
+                          if (!widget.onboarding)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                onPressed: () => context.go('/app/profile'),
+                                icon: const Icon(Icons.arrow_back),
+                                label: const Text('Back to profile'),
+                              ),
+                            ),
                           if (_error != null) _ErrorBox(_error!),
                           _photoPicker(),
                           if (_profileRole == 'tutor' &&

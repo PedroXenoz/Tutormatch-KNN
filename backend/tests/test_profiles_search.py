@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 import io
 import uuid
 
@@ -10,6 +11,34 @@ from security import hash_password, now_utc
 
 
 _PNG = b"\x89PNG\r\n\x1a\n"
+
+
+def _mock_search_impression_store(monkeypatch):
+    inserts = []
+
+    class Cursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, _exc_type, _exc_value, _traceback):
+            return False
+
+        def execute(self, sql, params):
+            inserts.append((sql, params))
+
+        def fetchone(self):
+            return {"id": len(inserts)}
+
+    class Connection:
+        def cursor(self):
+            return Cursor()
+
+    @contextmanager
+    def transaction():
+        yield Connection()
+
+    monkeypatch.setattr(db, "transaction", transaction)
+    return inserts
 
 
 @pytest.fixture
@@ -194,10 +223,15 @@ def test_profile_contract_validation_and_completeness(
     }
 
 
-def test_search_score_and_public_profile_privacy(client, phase3_profiles):
+def test_search_score_and_public_profile_privacy(
+    client,
+    phase3_profiles,
+    monkeypatch,
+):
     student = phase3_profiles["create"]("student")
     tutor = phase3_profiles["create"]("tutor")
     headers = _auth_headers(client, student["email"])
+    impression_inserts = _mock_search_impression_store(monkeypatch)
 
     response = client.get(
         f"/api/search/tutors?subjectId={phase3_profiles['subject_id']}"
@@ -244,6 +278,36 @@ def test_search_score_and_public_profile_privacy(client, phase3_profiles):
     }.issubset(result["match"])
     assert result["match"]["score"] == 100
     assert result["match"]["scoreMode"] == "one-sided"
+    assert result["match"]["knnRank"] == 1
+    assert result["match"]["knnDistance"] >= 0
+    assert result["impressionId"] == 1
+    assert "_features" not in result
+    assert payload["ranking"]["algorithm"] == (
+        "scikit-learn NearestNeighbors"
+    )
+    assert payload["ranking"]["fittedTutorCount"] == 1
+    assert payload["ranking"]["fitPerformed"] is True
+    assert payload["ranking"]["featureCount"] > 5
+    assert payload["searchId"]
+    assert len(impression_inserts) == 1
+    insert_sql, insert_params = impression_inserts[0]
+    assert "INSERT INTO search_impressions" in insert_sql
+    assert insert_params[1:7] == (
+        student["id"],
+        tutor["id"],
+        "student",
+        "tutor",
+        1,
+        100,
+    )
+    assert insert_params[-1] == "nearest_neighbors_v1"
+    assert set(insert_params[7].obj) == {
+        "subject",
+        "availability",
+        "budget",
+        "distance",
+        "styleGoal",
+    }
     assert result["match"]["breakdown"] == {
         "subject": 0.35,
         "availability": 0.2,
@@ -264,6 +328,59 @@ def test_search_score_and_public_profile_privacy(client, phase3_profiles):
     assert "address" not in public
     assert "email" not in public
     assert "birthdate" not in public
+
+
+def test_search_feedback_requires_a_boolean_and_owns_the_impression(
+    client,
+    phase3_profiles,
+    monkeypatch,
+):
+    student = phase3_profiles["create"]("student")
+    headers = _auth_headers(client, student["email"])
+    impression_id = 71
+    calls = []
+
+    def execute(sql, params=()):
+        calls.append((sql, params))
+        assert "WHERE id = %s AND viewer_id = %s" in sql
+        if params[1:] == (impression_id, student["id"]):
+            return impression_id
+        return None
+
+    monkeypatch.setattr(db, "execute", execute)
+    path = f"/api/search/impressions/{impression_id}/feedback"
+
+    invalid = client.post(
+        path,
+        json={"isGoodMatch": "yes"},
+        headers=headers,
+    )
+    assert invalid.status_code == 400
+    assert calls == []
+
+    positive = client.post(
+        path,
+        json={"isGoodMatch": True},
+        headers=headers,
+    )
+    assert positive.status_code == 200
+    assert positive.get_json()["isGoodMatch"] is True
+    assert calls[-1][1] == (True, impression_id, student["id"])
+
+    negative = client.post(
+        path,
+        json={"isGoodMatch": False},
+        headers=headers,
+    )
+    assert negative.status_code == 200
+    assert negative.get_json()["isGoodMatch"] is False
+
+    missing = client.post(
+        "/api/search/impressions/72/feedback",
+        json={"isGoodMatch": True},
+        headers=headers,
+    )
+    assert missing.status_code == 404
 
 
 def test_avatar_upload_replaces_previous_file_and_updates_profile(

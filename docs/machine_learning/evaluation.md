@@ -80,9 +80,32 @@ scores are approximate. These are still the current ranker's match
 components, not independently engineered raw profile signals. KNN does not
 yet learn feature weights or introduce new profile signals.
 
-The KNN result is an offline experiment only. It does not change production
-search ranking. The current hand-labeled set is small, so its KNN metrics are
-exploratory and should not be treated as evidence of generalization.
+The `KNeighborsClassifier` result is an offline experiment only. Production
+student-to-tutor search now uses the separate, unsupervised
+`NearestNeighbors` algorithm on eligible PostgreSQL tutor profiles. It needs
+no feedback labels. The existing weighted match score, band, and reasons are
+still displayed as indicators, while nearest-neighbor distance controls the
+default tutor result order.
+
+The API response exposes the algorithm, number of fitted tutors, feature
+count, and each result's Euclidean `knnDistance` so an execution can be
+demonstrated and inspected.
+
+## 4.1 Collecting real labels
+
+Authenticated searches record one impression for each result shown. The
+`search_impressions` table stores viewer/candidate IDs, role, displayed rank,
+the ranker version, the match score, and the five raw match-component values.
+It does not store the search text or private profile fields. A viewer can mark
+an impression as **Good match** or **Not a match**; the latest explicit vote is
+the label used for future training. Ignored, declined, or expired requests are
+not treated as negative labels.
+
+The schema is introduced by
+[`004_search_match_labels.sql`](../../database/migrations/004_search_match_labels.sql).
+Apply that migration to the target database before running the updated API.
+The API and Flutter interface capture labels for future evaluation. The
+production `NearestNeighbors` ranker does not depend on these votes.
 
 ## 5. Metrics
 
@@ -187,7 +210,7 @@ Do not commit generated result files unless the defense requires a frozen snapsh
 - **Small candidate pools.** Most pools contain one or two compatible candidates, so P@3 and P@5 saturate or use fixed denominators.
 - **Single labeller.** Labels reflect one student’s judgment. A second labeller and Cohen’s kappa would strengthen the study.
 - **Demo profiles only.** The pilot uses fictional `@example.test` profiles, not real Cabadbaran users.
-- **No click logs yet.** Live metrics are useful only after real or realistic demo sessions. The system logs events from day one, but the dataset is still tiny.
+- **Limited real labels.** Search impressions and explicit feedback now provide a path to live labels, but the dataset will remain small until users complete searches and submit votes.
 - **Popularity is sparse.** With no request history, the popularity baseline falls back to profile completeness, which is a weak proxy.
 
 ## 10. Privacy and ethics

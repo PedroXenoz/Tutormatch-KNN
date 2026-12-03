@@ -49,12 +49,14 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   final _selectedDays = <String>{};
   final _selectedStyles = <String>{};
   final _selectedGoals = <String>{};
+  final _pendingFeedback = <int>{};
 
   List<Map<String, dynamic>> _subjects = const [];
   List<Map<String, dynamic>> _levels = const [];
   List<Map<String, dynamic>> _results = const [];
   List<dynamic> _relaxedFilters = const [];
   List<dynamic> _suggestions = const [];
+  Map<String, dynamic>? _rankingInfo;
   String? _subjectId;
   String? _level;
   String _format = 'both';
@@ -147,6 +149,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         _page = 1;
         _results = const [];
         _relaxedFilters = const [];
+        _rankingInfo = null;
       }
     });
     final searchTimer = Stopwatch()..start();
@@ -167,6 +170,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         _suggestions = response['suggestions'] is List
             ? response['suggestions'] as List<dynamic>
             : const [];
+        _rankingInfo = response['ranking'] is Map
+            ? _map(response['ranking'])
+            : null;
       });
     } on ApiFailure catch (error) {
       if (mounted) setState(() => _error = error.message);
@@ -177,10 +183,45 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     }
   }
 
+  Future<void> _submitMatchFeedback(int impressionId, bool isGoodMatch) async {
+    if (_pendingFeedback.contains(impressionId)) return;
+    setState(() => _pendingFeedback.add(impressionId));
+    try {
+      await ref
+          .read(apiClientProvider)
+          .post(
+            '/api/search/impressions/$impressionId/feedback',
+            data: {'isGoodMatch': isGoodMatch},
+          );
+      if (!mounted) return;
+      setState(() {
+        _results = [
+          for (final result in _results)
+            if (_intValue(result['impressionId'], -1) == impressionId)
+              {...result, 'isGoodMatch': isGoodMatch}
+            else
+              result,
+        ];
+      });
+    } on ApiFailure catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _pendingFeedback.remove(impressionId));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final role = ref.watch(authControllerProvider).user?.role ?? 'student';
     final isStudent = role == 'student';
+    final rankedTutorCount = _rankingInfo == null
+        ? 0
+        : _intValue(_rankingInfo!['fittedTutorCount'], 0);
     return AppPage(
       title: isStudent ? 'Find a tutor' : 'Find a student',
       subtitle:
@@ -291,7 +332,20 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             if (!_searching && _error == null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: Text('$_total matches'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('$_total matches'),
+                    if (_rankingInfo != null) ...[
+                      Text(
+                        'KNN ranked $rankedTutorCount database '
+                        '${rankedTutorCount == 1 ? 'tutor' : 'tutors'} '
+                        'using nearest-neighbor distance.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ],
+                ),
               ),
             if (_results.isEmpty && !_searching && _error == null)
               const AppEmpty(
@@ -498,8 +552,17 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     final breakdown = _map(match['breakdown']);
     final bands = match['band']?.toString() ?? 'match';
     final score = match['score']?.toString() ?? '—';
+    final knnDistance = match['knnDistance'] is num
+        ? (match['knnDistance'] as num).toDouble()
+        : null;
     final photo = profile['photoUrl']?.toString();
     final id = profile['id'];
+    final impressionId = int.tryParse(item['impressionId']?.toString() ?? '');
+    final feedback = item['isGoodMatch'] is bool
+        ? item['isGoodMatch'] as bool
+        : null;
+    final feedbackPending =
+        impressionId != null && _pendingFeedback.contains(impressionId);
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: InkWell(
@@ -526,6 +589,23 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
+                            if (profile['verified'] == true)
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.verified,
+                                    size: 16,
+                                    color: context.appPalette.success,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    'Verified',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall,
+                                  ),
+                                ],
+                              ),
                             Text(
                               profile['headline']?.toString() ?? role,
                               style: Theme.of(context).textTheme.bodySmall,
@@ -549,6 +629,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                         ),
                       ),
                       Text(bands, style: Theme.of(context).textTheme.bodySmall),
+                      if (knnDistance != null)
+                        Text(
+                          'KNN distance ${knnDistance.toStringAsFixed(3)}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                     ],
                   );
                   if (constraints.maxWidth < 380) {
@@ -708,6 +795,48 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     : () => context.go('/app/profile/$id'),
                 child: const Text('View profile'),
               ),
+              if (impressionId != null) ...[
+                const Divider(height: 20),
+                Text(
+                  feedbackPending
+                      ? 'Saving your feedback...'
+                      : 'Was this a good match?',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () => _submitMatchFeedback(impressionId, true),
+                      icon: Icon(
+                        feedback == true
+                            ? Icons.check_circle
+                            : Icons.thumb_up_alt_outlined,
+                      ),
+                      label: const Text('Good match'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () =>
+                          _submitMatchFeedback(impressionId, false),
+                      icon: Icon(
+                        feedback == false
+                            ? Icons.check_circle
+                            : Icons.thumb_down_alt_outlined,
+                      ),
+                      label: const Text('Not a match'),
+                    ),
+                  ],
+                ),
+                if (feedback != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Thanks for helping improve matches.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ],
             ],
           ),
         ),

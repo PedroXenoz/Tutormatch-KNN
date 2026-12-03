@@ -18,6 +18,7 @@ abstract class AdminRepository {
   Future<Overview> overview();
   Future<List<VerificationRequest>> verifications({String status = 'pending'});
   Future<Uint8List> downloadEvidence(String id);
+  Future<Uint8List> downloadReportEvidence(String reportId, String evidenceId);
   Future<void> decideVerification(
     String id, {
     required bool approve,
@@ -99,10 +100,19 @@ class HttpAdminRepository implements AdminRepository {
           .toList();
 
   @override
-  Future<Uint8List> downloadEvidence(String id) async {
+  Future<Uint8List> downloadEvidence(String id) =>
+      _downloadBytes('/api/admin/verifications/$id/evidence');
+
+  @override
+  Future<Uint8List> downloadReportEvidence(
+    String reportId,
+    String evidenceId,
+  ) => _downloadBytes('/api/admin/reports/$reportId/evidence/$evidenceId');
+
+  Future<Uint8List> _downloadBytes(String path) async {
     try {
       final response = await apiClient.dio.get<List<int>>(
-        '/api/admin/verifications/$id/evidence',
+        path,
         options: Options(responseType: ResponseType.bytes),
       );
       final bytes = response.data;
@@ -311,6 +321,14 @@ class MockAdminRepository implements AdminRepository {
       throw AdminApiException(
         'Evidence downloads are unavailable in demo mode.',
       );
+
+  @override
+  Future<Uint8List> downloadReportEvidence(
+    String reportId,
+    String evidenceId,
+  ) async => throw AdminApiException(
+    'Report evidence downloads are unavailable in demo mode.',
+  );
 
   @override
   Future<List<ReportItem>> reports({String status = 'open'}) =>

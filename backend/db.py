@@ -13,15 +13,19 @@ load_dotenv(Path(__file__).resolve().parent / ".env")
 
 def get_connection(database=None):
     """Open a PostgreSQL connection that returns rows keyed by column name."""
-    connection = psycopg.connect(
-        host=os.getenv("DB_HOST", "127.0.0.1"),
-        port=int(os.getenv("DB_PORT", "5432")),
-        dbname=database or os.getenv("DB_NAME", "tutormatch"),
-        user=os.getenv("DB_USER", "tutormatch_app"),
-        password=os.getenv("DB_PASSWORD", ""),
-        sslmode=os.getenv("DB_SSLMODE", "disable"),
-        row_factory=dict_row,
-    )
+    database_url = (os.getenv("DATABASE_URL") or "").strip()
+    if database is None and database_url:
+        connection = psycopg.connect(database_url, row_factory=dict_row)
+    else:
+        connection = psycopg.connect(
+            host=os.getenv("DB_HOST", "127.0.0.1"),
+            port=int(os.getenv("DB_PORT", "5432")),
+            dbname=database or os.getenv("DB_NAME", "tutormatch"),
+            user=os.getenv("DB_USER", "tutormatch_app"),
+            password=os.getenv("DB_PASSWORD", ""),
+            sslmode=os.getenv("DB_SSLMODE", "disable"),
+            row_factory=dict_row,
+        )
     with connection.cursor() as cursor:
         cursor.execute("SET TIME ZONE 'UTC'")
     return connection

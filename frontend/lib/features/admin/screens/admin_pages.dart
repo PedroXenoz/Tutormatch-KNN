@@ -128,6 +128,12 @@ class VerificationPage extends StatelessWidget {
                         icon: const Icon(Icons.download_outlined),
                         label: const Text('Download evidence'),
                       ),
+                    if (v.hasEvidence && v.evidenceExtension != 'pdf')
+                      OutlinedButton.icon(
+                        onPressed: () => _previewTutorEvidence(context, v),
+                        icon: const Icon(Icons.visibility_outlined),
+                        label: const Text('View image'),
+                      ),
                     FilledButton(
                       onPressed: () async {
                         final r = await askReason(
@@ -153,8 +159,8 @@ class VerificationPage extends StatelessWidget {
                       onPressed: () async {
                         final r = await askReason(
                           context,
-                          title: 'Reject ${v.tutorName}?',
-                          confirmLabel: 'Reject',
+                          title: 'Decline ${v.tutorName}?',
+                          confirmLabel: 'Decline',
                         );
                         if (r == null || !context.mounted) return;
                         await runAction(
@@ -164,11 +170,11 @@ class VerificationPage extends StatelessWidget {
                             approve: false,
                             reason: r,
                           ),
-                          ok: 'Request rejected',
+                          ok: 'Request declined',
                           reload: reload,
                         );
                       },
-                      child: const Text('Reject'),
+                      child: const Text('Decline'),
                     ),
                   ],
                 ),
@@ -179,6 +185,43 @@ class VerificationPage extends StatelessWidget {
       ),
     ),
   );
+}
+
+Future<void> _previewTutorEvidence(
+  BuildContext context,
+  VerificationRequest verification,
+) async {
+  try {
+    final bytes = await _repo.downloadEvidence(verification.id);
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Tutor evidence'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640, maxHeight: 480),
+          child: Image.memory(
+            bytes,
+            fit: BoxFit.contain,
+            errorBuilder: (_, _, _) =>
+                const Center(child: Text('This image could not be displayed.')),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  } on Object catch (error) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('$error')));
+    }
+  }
 }
 
 /// ---------- Reports queue ----------
@@ -258,6 +301,44 @@ class _ReportCard extends StatelessWidget {
     );
   }
 
+  Future<void> _viewEvidence(
+    BuildContext context,
+    ReportEvidence evidence,
+  ) async {
+    try {
+      final bytes = await _repo.downloadReportEvidence(r.id, evidence.id);
+      if (!context.mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Report photo'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640, maxHeight: 480),
+            child: Image.memory(
+              bytes,
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => const Center(
+                child: Text('This image could not be displayed.'),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    } on Object catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text('$error')));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) => AdminCard(
     child: Column(
@@ -281,6 +362,20 @@ class _ReportCard extends StatelessWidget {
         const SizedBox(height: 8),
         Text(r.reason, style: const TextStyle(fontWeight: FontWeight.w600)),
         if (r.details.isNotEmpty) Text(r.details),
+        if (r.evidence.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (var index = 0; index < r.evidence.length; index++)
+                OutlinedButton.icon(
+                  onPressed: () => _viewEvidence(context, r.evidence[index]),
+                  icon: const Icon(Icons.image_outlined),
+                  label: Text('View photo ${index + 1}'),
+                ),
+            ],
+          ),
+        ],
         if (r.status == 'open') ...[
           const SizedBox(height: 12),
           Wrap(

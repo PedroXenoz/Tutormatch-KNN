@@ -29,7 +29,7 @@ _EVIDENCE_TYPES = {
     ),
 }
 _EVIDENCE_KEY = re.compile(r"^[0-9a-f]{32}\.(?:pdf|jpg|jpeg|png)$")
-_MAX_EVIDENCE_BYTES = 8 * 1024 * 1024
+_MAX_EVIDENCE_BYTES = 5 * 1024 * 1024
 _MAX_REQUEST_OVERHEAD = 128 * 1024
 _MAX_REASON_LENGTH = 1000
 
@@ -271,7 +271,16 @@ def list_reports():
         SELECT r.id, r.reporter_id, r.reported_user_id, r.conversation_id,
                r.reason, r.details, r.status, r.created_at,
                reporter.name AS reporter_name,
-               reported.name AS reported_name
+               reported.name AS reported_name,
+               COALESCE((
+                   SELECT json_agg(json_build_object(
+                       'id', e.id,
+                       'content_type', e.content_type,
+                       'file_size_bytes', e.file_size_bytes
+                   ) ORDER BY e.id)
+                   FROM report_evidence e
+                   WHERE e.report_id = r.id
+               ), '[]'::json) AS evidence
         FROM reports r
         JOIN users reporter ON reporter.id = r.reporter_id
         JOIN users reported ON reported.id = r.reported_user_id
@@ -294,9 +303,41 @@ def list_reports():
                 "created_at": row["created_at"],
                 "reporter_name": row["reporter_name"],
                 "reported_name": row["reported_name"],
+                "evidence": row["evidence"] or [],
             }
             for row in rows
         ]
+    )
+
+
+@admin_bp.get("/reports/<int:report_id>/evidence/<int:evidence_id>")
+@admin_required
+def download_report_evidence(report_id, evidence_id):
+    row = db.query_one(
+        """
+        SELECT e.evidence_key, e.content_type
+        FROM report_evidence e
+        WHERE e.id = %s AND e.report_id = %s
+        """,
+        (evidence_id, report_id),
+    )
+    if not row:
+        return _error("NOT_FOUND", "Report evidence not found.", 404)
+
+    evidence_key = row["evidence_key"]
+    if not re.fullmatch(r"[0-9a-f]{32}\.(?:jpg|png|webp)", evidence_key):
+        return _error("NOT_FOUND", "Report evidence not found.", 404)
+    evidence_path = (
+        Path(current_app.config["REPORT_STORAGE_DIR"]) / evidence_key
+    )
+    if not evidence_path.is_file():
+        return _error("NOT_FOUND", "The report evidence file is unavailable.", 404)
+    return send_file(
+        evidence_path,
+        mimetype=row["content_type"],
+        as_attachment=False,
+        conditional=False,
+        max_age=0,
     )
 
 
@@ -601,7 +642,7 @@ def submit_verification():
     if not data or len(data) > _MAX_EVIDENCE_BYTES:
         return _error(
             "VALIDATION_ERROR",
-            "Evidence files must be smaller than 8 MB.",
+            "Evidence files must be 5 MB or smaller.",
             400,
         )
     if not evidence_type[1](data):

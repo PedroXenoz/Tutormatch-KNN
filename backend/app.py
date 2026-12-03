@@ -22,7 +22,7 @@ import re
 import secrets
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -33,6 +33,7 @@ from werkzeug.local import LocalProxy
 import db
 import mailer
 from admin_routes import admin_bp, verification_bp
+from tutor_knn import nearest_tutor_order
 from security import (
     SECURITY_QUESTION_COUNT,
     SECURITY_QUESTIONS,
@@ -151,6 +152,7 @@ MATCH_WEIGHTS = {
     "distance": 0.15,
     "styleGoal": 0.15,
 }
+SEARCH_RANKER_VERSION = "weighted_match_v1"
 LEVEL_RANK = {level: index for index, level in enumerate(PROFILE_LEVELS)}
 DAY_LABELS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
@@ -278,6 +280,12 @@ verification_storage_dir = Path(
 if not verification_storage_dir.is_absolute():
     verification_storage_dir = BASE_DIR / verification_storage_dir
 app.config["VERIFICATION_STORAGE_DIR"] = str(verification_storage_dir.resolve())
+report_storage_dir = Path(
+    os.getenv("REPORT_STORAGE_DIR", str(BASE_DIR / "private_reports"))
+)
+if not report_storage_dir.is_absolute():
+    report_storage_dir = BASE_DIR / report_storage_dir
+app.config["REPORT_STORAGE_DIR"] = str(report_storage_dir.resolve())
 app.register_blueprint(admin_bp)
 app.register_blueprint(verification_bp)
 CORS_ALLOWED_ORIGINS = _configured_cors_origins()
@@ -1911,6 +1919,7 @@ def _build_match(
         "availabilityOverlap": overlap,
         "warnings": warnings,
         "breakdown": breakdown,
+        "_features": features,
     }
 
 
@@ -2254,12 +2263,13 @@ def _parse_search_params(role):
     }, fields
 
 
-def _run_search(viewer, params, soft_subject=False):
+def _run_search(viewer, params, soft_subject=False, use_knn=False):
     """Filter, score, sort, and paginate candidates.
 
     ``soft_subject`` is used only by the offline evaluation script. It keeps
     the requested subject in the score but does not hard-filter the candidate
     pool, so rankers can be compared on the same candidates.
+    ``use_knn`` ranks student-to-tutor results using the fitted tutor set.
     """
     candidate_role = "tutor" if viewer["role"] == "student" else "student"
     candidates = _load_search_candidates(candidate_role)
@@ -2317,23 +2327,50 @@ def _run_search(viewer, params, soft_subject=False):
             params["style_filter"],
             params["goal_filter"],
         )
+        features = match.pop("_features")
         scored.append({
             "profile": _public_profile(candidate, viewer, distance),
             "match": match,
+            "_features": features,
         })
 
-    visible = [
-        item for item in scored
-        if item["match"]["score"] >= 50
-    ]
-    if not visible and scored:
-        visible = scored
-        for item in visible:
-            warning = "Low match score. Try widening your search."
-            if warning not in item["match"]["warnings"]:
-                item["match"]["warnings"].append(warning)
+    ranking_info = None
+    if use_knn:
+        neighbors, feature_count = nearest_tutor_order(scored, viewer, params)
+        visible = []
+        for rank, (index, distance) in enumerate(neighbors, start=1):
+            item = scored[index]
+            item["match"]["knnRank"] = rank
+            item["match"]["knnDistance"] = distance
+            visible.append(item)
+        if params["sort"] != "score":
+            _sort_results(visible, params["sort"])
+        ranking_info = {
+            "algorithm": "scikit-learn NearestNeighbors",
+            "metric": "euclidean",
+            "dataSource": "PostgreSQL tutor profiles",
+            "fitPerformed": bool(scored),
+            "fittedTutorCount": len(scored),
+            "featureCount": feature_count,
+            "displayOrder": (
+                "nearest_neighbors"
+                if params["sort"] == "score"
+                else params["sort"]
+            ),
+        }
+    else:
+        visible = [
+            item for item in scored
+            if item["match"]["score"] >= 50
+        ]
+        if not visible and scored:
+            visible = scored
+            for item in visible:
+                warning = "Low match score. Try widening your search."
+                if warning not in item["match"]["warnings"]:
+                    item["match"]["warnings"].append(warning)
+        _sort_results(visible, params["sort"])
 
-    _sort_results(visible, params["sort"])
     total = len(visible)
     start = (params["page"] - 1) * params["limit"]
     page_results = visible[start:start + params["limit"]]
@@ -2342,6 +2379,7 @@ def _run_search(viewer, params, soft_subject=False):
         page_results,
         relaxed,
         _search_suggestions(viewer, params, total, relaxed),
+        ranking_info,
     )
 
 
@@ -2362,7 +2400,22 @@ def _search_response(expected_role):
     if fields:
         return validation_error(fields)
 
-    total, results, relaxed, suggestions = _run_search(viewer, params)
+    total, results, relaxed, suggestions, ranking_info = _run_search(
+        viewer,
+        params,
+        use_knn=(expected_role == "student"),
+    )
+    search_id = _record_search_impressions(
+        user["id"],
+        user["role"],
+        results,
+        rank_offset=(params["page"] - 1) * params["limit"],
+        ranker_version=(
+            "nearest_neighbors_v1"
+            if ranking_info is not None
+            else SEARCH_RANKER_VERSION
+        ),
+    )
     _record_analytics(
         "search_submitted",
         {
@@ -2380,7 +2433,8 @@ def _search_response(expected_role):
         },
         user_id=user["id"],
     )
-    return jsonify({
+    response = {
+        "searchId": search_id,
         "query": _query_echo(params, user["role"]),
         "total": total,
         "page": params["page"],
@@ -2388,7 +2442,55 @@ def _search_response(expected_role):
         "results": results,
         "relaxedFilters": relaxed,
         "suggestions": suggestions,
-    })
+    }
+    if ranking_info is not None:
+        response["ranking"] = ranking_info
+    return jsonify(response)
+
+
+def _record_search_impressions(
+    viewer_id,
+    viewer_role,
+    results,
+    rank_offset,
+    ranker_version,
+):
+    """Persist only the candidates and match features shown on this page."""
+    if not results:
+        return None
+
+    search_id = uuid4()
+    with db.transaction() as connection:
+        with connection.cursor() as cursor:
+            for page_rank, result in enumerate(results, start=1):
+                cursor.execute(
+                    """
+                    INSERT INTO search_impressions
+                        (search_id, viewer_id, candidate_id, viewer_role,
+                         candidate_role, rank_position, match_score,
+                         feature_values, ranker_version)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    RETURNING id
+                    """,
+                    (
+                        search_id,
+                        viewer_id,
+                        result["profile"]["userId"],
+                        viewer_role,
+                        result["profile"]["role"],
+                        rank_offset + page_rank,
+                        result["match"]["score"],
+                        Jsonb(result["_features"]),
+                        ranker_version,
+                    ),
+                )
+                impression = cursor.fetchone()
+                if impression is None:
+                    raise RuntimeError("Search impression insert returned no ID.")
+                result["impressionId"] = impression["id"]
+                result.pop("_features")
+
+    return str(search_id)
 
 
 # ============================================================
@@ -4604,6 +4706,42 @@ def search_students():
     return _search_response("tutor")
 
 
+@app.post("/api/search/impressions/<int:impression_id>/feedback")
+@login_required
+def submit_search_feedback(impression_id):
+    """Save or update the authenticated viewer's explicit match label."""
+    body = json_body()
+    if not isinstance(body, dict):
+        return validation_error({
+            "isGoodMatch": "Choose Good match or Not a match.",
+        })
+    is_good_match = body.get("isGoodMatch")
+    if type(is_good_match) is not bool:
+        return validation_error({
+            "isGoodMatch": "Choose Good match or Not a match.",
+        })
+
+    updated_id = db.execute(
+        """
+        UPDATE search_impressions
+        SET is_good_match = %s, feedback_at = CURRENT_TIMESTAMP
+        WHERE id = %s AND viewer_id = %s
+        RETURNING id
+        """,
+        (is_good_match, impression_id, request_auth["user_id"]),
+    )
+    if updated_id is None:
+        return json_error(
+            "NOT_FOUND",
+            "Search result impression not found.",
+            404,
+        )
+    return jsonify({
+        "impressionId": updated_id,
+        "isGoodMatch": is_good_match,
+    })
+
+
 @app.get("/api/profiles/<profile_id>")
 @login_required
 def public_profile(profile_id):
@@ -4737,6 +4875,9 @@ REPORT_REASONS = (
     "other",
 )
 REPORT_DETAILS_MAX_LENGTH = 1000
+REPORT_PHOTO_MAX_BYTES = 5 * 1024 * 1024
+REPORT_PHOTO_MAX_COUNT = 2
+REPORT_PHOTO_REQUEST_OVERHEAD = 128 * 1024
 
 ANALYTICS_EVENTS = frozenset({
     "search_submitted",
@@ -6498,7 +6639,66 @@ def update_session(session_id):
 # ============================================================
 # Reports and blocks
 # ============================================================
-def _report_response(user_id, data, conversation_id=None, reported_user_id=None):
+def _read_report_photos():
+    if request.mimetype != "multipart/form-data":
+        return [], None
+
+    request.max_content_length = (
+        REPORT_PHOTO_MAX_BYTES * REPORT_PHOTO_MAX_COUNT
+        + REPORT_PHOTO_REQUEST_OVERHEAD
+    )
+    uploads = [
+        upload
+        for upload in request.files.getlist("photos")
+        if upload.filename
+    ]
+    if len(uploads) > REPORT_PHOTO_MAX_COUNT:
+        return None, validation_error({
+            "photos": "Attach no more than 2 photos to a report."
+        })
+
+    photos = []
+    for upload in uploads:
+        data = upload.read(REPORT_PHOTO_MAX_BYTES + 1)
+        if not data or len(data) > REPORT_PHOTO_MAX_BYTES:
+            return None, validation_error({
+                "photos": "Each report photo must be 5 MB or smaller."
+            })
+        content_type = next(
+            (mime for mime in PHOTO_TYPES if looks_like_image(data, mime)),
+            None,
+        )
+        if content_type is None:
+            return None, validation_error({
+                "photos": "Use a valid JPG, PNG, or WebP image."
+            })
+        extension = PHOTO_TYPES[content_type]
+        photos.append({
+            "data": data,
+            "content_type": content_type,
+            "extension": extension,
+        })
+    return photos, None
+
+
+def _report_request_data():
+    if request.mimetype != "multipart/form-data":
+        return json_body()
+
+    data = request.form.to_dict()
+    raw_block = data.get("block")
+    if isinstance(raw_block, str) and raw_block.lower() in {"true", "false"}:
+        data["block"] = raw_block.lower() == "true"
+    return data
+
+
+def _report_response(
+    user_id,
+    data,
+    conversation_id=None,
+    reported_user_id=None,
+    evidence_files=(),
+):
     """Shared implementation for general and conversation-specific reports."""
     if reported_user_id is None:
         reported_user_id = _strict_integer(
@@ -6535,90 +6735,138 @@ def _report_response(user_id, data, conversation_id=None, reported_user_id=None)
         return validation_error(fields)
 
     now = now_utc()
-    with db.transaction() as connection:
-        with connection.cursor() as cursor:
-            cursor.execute(
-                """
-                SELECT id, status
-                FROM users
-                WHERE id IN (%s, %s)
-                ORDER BY id
-                FOR UPDATE
-                """,
-                (user_id, reported_user_id),
-            )
-            users = cursor.fetchall()
-            target = next(
-                (row for row in users if row["id"] == reported_user_id),
-                None,
-            )
-            if not target or target["status"] != "active":
-                return json_error("NOT_FOUND", "That account was not found.", 404)
-            if _block_exists_in_cursor(cursor, user_id, reported_user_id):
-                return json_error(
-                    "BLOCKED",
-                    "You cannot report this person while a block is active.",
-                    403,
-                )
-
-            if requested_conversation_id is not None:
+    saved_paths = []
+    try:
+        with db.transaction() as connection:
+            with connection.cursor() as cursor:
                 cursor.execute(
                     """
-                    SELECT user_a_id, user_b_id
-                    FROM conversations
-                    WHERE id = %s AND (user_a_id = %s OR user_b_id = %s)
+                    SELECT id, status
+                    FROM users
+                    WHERE id IN (%s, %s)
+                    ORDER BY id
                     FOR UPDATE
                     """,
-                    (requested_conversation_id, user_id, user_id),
+                    (user_id, reported_user_id),
                 )
-                conversation = cursor.fetchone()
-                if not conversation:
-                    return json_error("NOT_FOUND", "Conversation not found.", 404)
-                other_id = _other_user_id(conversation, user_id)
-                if other_id != reported_user_id:
-                    return validation_error({
-                        "reportedUserId":
-                            "Choose the other participant in this conversation."
-                    })
+                users = cursor.fetchall()
+                target = next(
+                    (row for row in users if row["id"] == reported_user_id),
+                    None,
+                )
+                if not target or target["status"] != "active":
+                    return json_error(
+                        "NOT_FOUND", "That account was not found.", 404
+                    )
+                if _block_exists_in_cursor(
+                    cursor, user_id, reported_user_id
+                ):
+                    return json_error(
+                        "BLOCKED",
+                        "You cannot report this person while a block is active.",
+                        403,
+                    )
 
-            cursor.execute(
-                """
-                INSERT INTO reports
-                    (reporter_id, reported_user_id, reason, details,
-                     conversation_id, status, created_at)
-                VALUES (%s, %s, %s, %s, %s, 'open', %s)
-                RETURNING id
-                """,
-                (
+                if requested_conversation_id is not None:
+                    cursor.execute(
+                        """
+                        SELECT user_a_id, user_b_id
+                        FROM conversations
+                        WHERE id = %s
+                          AND (user_a_id = %s OR user_b_id = %s)
+                        FOR UPDATE
+                        """,
+                        (requested_conversation_id, user_id, user_id),
+                    )
+                    conversation = cursor.fetchone()
+                    if not conversation:
+                        return json_error(
+                            "NOT_FOUND", "Conversation not found.", 404
+                        )
+                    other_id = _other_user_id(conversation, user_id)
+                    if other_id != reported_user_id:
+                        return validation_error({
+                            "reportedUserId":
+                                "Choose the other participant in this conversation."
+                        })
+
+                cursor.execute(
+                    """
+                    INSERT INTO reports
+                        (reporter_id, reported_user_id, reason, details,
+                         conversation_id, status, created_at)
+                    VALUES (%s, %s, %s, %s, %s, 'open', %s)
+                    RETURNING id
+                    """,
+                    (
+                        user_id,
+                        reported_user_id,
+                        reason,
+                        details or None,
+                        requested_conversation_id,
+                        now,
+                    ),
+                )
+                report_id = cursor.fetchone()["id"]
+                if evidence_files:
+                    storage_dir = Path(app.config["REPORT_STORAGE_DIR"])
+                    storage_dir.mkdir(parents=True, exist_ok=True)
+                    for evidence in evidence_files:
+                        evidence_key = (
+                            f"{uuid4().hex}.{evidence['extension']}"
+                        )
+                        evidence_path = storage_dir / evidence_key
+                        saved_paths.append(evidence_path)
+                        evidence_path.write_bytes(evidence["data"])
+                        cursor.execute(
+                            """
+                            INSERT INTO report_evidence
+                                (report_id, evidence_key, content_type,
+                                 file_size_bytes)
+                            VALUES (%s, %s, %s, %s)
+                            """,
+                            (
+                                report_id,
+                                evidence_key,
+                                evidence["content_type"],
+                                len(evidence["data"]),
+                            ),
+                        )
+                if should_block:
+                    _apply_block(cursor, user_id, reported_user_id, now)
+                _insert_analytics_event(
+                    cursor,
+                    "report_submitted",
+                    {
+                        "reportId": report_id,
+                        "reason": reason,
+                        "conversationId": requested_conversation_id,
+                    },
                     user_id,
-                    reported_user_id,
-                    reason,
-                    details or None,
-                    requested_conversation_id,
-                    now,
-                ),
-            )
-            report_id = cursor.fetchone()["id"]
-            if should_block:
-                _apply_block(cursor, user_id, reported_user_id, now)
-            _insert_analytics_event(
-                cursor,
-                "report_submitted",
-                {
-                    "reportId": report_id,
-                    "reason": reason,
-                    "conversationId": requested_conversation_id,
-                },
-                user_id,
-            )
-    return jsonify({"reportId": report_id, "status": "open"}), 201
+                )
+    except Exception:
+        for evidence_path in saved_paths:
+            evidence_path.unlink(missing_ok=True)
+        raise
+    return jsonify({
+        "reportId": report_id,
+        "status": "open",
+        "evidenceCount": len(evidence_files),
+    }), 201
 
 
 @app.post("/api/reports")
 @login_required
 def create_report():
     """File a private safety report."""
-    return _report_response(request_auth["user_id"], json_body())
+    evidence_files, error = _read_report_photos()
+    if error:
+        return error
+    return _report_response(
+        request_auth["user_id"],
+        _report_request_data(),
+        evidence_files=evidence_files,
+    )
 
 
 @app.post("/api/conversations/<int:conversation_id>/report")
@@ -6630,11 +6878,15 @@ def report_conversation(conversation_id):
     if not conversation:
         return json_error("NOT_FOUND", "Conversation not found.", 404)
     other_id = _other_user_id(conversation, user_id)
+    evidence_files, error = _read_report_photos()
+    if error:
+        return error
     return _report_response(
         user_id,
-        json_body(),
+        _report_request_data(),
         conversation_id=conversation_id,
         reported_user_id=other_id,
+        evidence_files=evidence_files,
     )
 
 

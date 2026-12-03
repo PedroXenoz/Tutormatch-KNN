@@ -81,9 +81,11 @@ class ReportItem {
     required this.details,
     required this.status,
     required this.createdAt,
+    this.evidence = const [],
   });
   final String id, reporterName, reportedName, reason, details, status;
   final DateTime? createdAt;
+  final List<ReportEvidence> evidence;
 
   factory ReportItem.fromJson(Map<String, dynamic> j) => ReportItem(
     id: _s(j['id']),
@@ -93,6 +95,31 @@ class ReportItem {
     details: _s(j['details']),
     status: _s(j['status'], 'open'),
     createdAt: _dt(j['created_at']),
+    evidence: [
+      for (final item
+          in (j['evidence'] is List ? j['evidence'] as List : const []))
+        if (item is Map)
+          ReportEvidence.fromJson({
+            for (final entry in item.entries) entry.key.toString(): entry.value,
+          }),
+    ],
+  );
+}
+
+class ReportEvidence {
+  const ReportEvidence({
+    required this.id,
+    required this.contentType,
+    required this.fileSizeBytes,
+  });
+
+  final String id, contentType;
+  final int fileSizeBytes;
+
+  factory ReportEvidence.fromJson(Map<String, dynamic> j) => ReportEvidence(
+    id: _s(j['id']),
+    contentType: _s(j['content_type']),
+    fileSizeBytes: _i(j['file_size_bytes']),
   );
 }
 
