@@ -3,10 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/cabadbaran_locations.dart';
 import '../../core/network/api_client.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/app_widgets.dart';
+import 'tutor_verification_card.dart';
 
 const _days = <String, String>{
   'mon': 'Mon',
@@ -62,8 +64,6 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
   final _course = TextEditingController();
   final _education = TextEditingController();
   final _experienceYears = TextEditingController();
-  final _barangay = TextEditingController();
-  final _city = TextEditingController();
   final _rate = TextEditingController();
   final _budgetMin = TextEditingController();
   final _budgetMax = TextEditingController();
@@ -75,6 +75,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
   bool _uploadingPhoto = false;
   String? _error;
   String? _photoUrl;
+  String? _barangay;
   String _format = 'both';
   String _gender = 'prefer_not_to_say';
   bool _showPhone = false;
@@ -110,8 +111,6 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
     _course.dispose();
     _education.dispose();
     _experienceYears.dispose();
-    _barangay.dispose();
-    _city.dispose();
     _rate.dispose();
     _budgetMin.dispose();
     _budgetMax.dispose();
@@ -161,8 +160,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
       _showAddress = profile['showAddress'] == true;
       final area = profile['area'];
       if (area is Map) {
-        _barangay.text = area['barangay']?.toString() ?? '';
-        _city.text = area['city']?.toString() ?? '';
+        _barangay = matchCabadbaranBarangay(area['barangay']);
       }
       _photoUrl = profile['photoUrl']?.toString();
       _format = profile['format']?.toString() ?? 'both';
@@ -227,7 +225,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!await _validateAndReveal(_formKey)) return;
     if (_selectedSubjects.isEmpty) {
       setState(() => _error = 'Choose at least one subject.');
       return;
@@ -263,7 +261,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
       'showPhone': _showPhone,
       'showAddress': _showAddress,
       'format': _format,
-      'area': {'barangay': _barangay.text.trim(), 'city': _city.text.trim()},
+      'area': {'barangay': _barangay, 'city': cabadbaranCity},
       'subjects': [
         for (final entry in _selectedSubjects.entries)
           {'id': entry.key, 'level': entry.value},
@@ -308,11 +306,24 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
         maxWidth: 1400,
       );
       if (image == null) return;
+      final bytes = await image.readAsBytes();
+      if (bytes.length > 10 * 1024 * 1024) {
+        if (mounted) {
+          setState(() => _error = 'Choose an image that is 10 MB or smaller.');
+        }
+        return;
+      }
       final response = await ref
           .read(apiClientProvider)
-          .uploadPhoto(image.path);
+          .uploadPhoto(bytes: bytes, fileName: image.name);
       if (mounted) {
-        setState(() => _photoUrl = response['photoUrl']?.toString());
+        final photoUrl = response['photoUrl']?.toString();
+        if (photoUrl != null && photoUrl.isNotEmpty) {
+          setState(() => _photoUrl = photoUrl);
+          ref
+              .read(authControllerProvider.notifier)
+              .updateProfilePhoto(photoUrl);
+        }
       }
     } on ApiFailure catch (error) {
       if (mounted) setState(() => _error = error.message);
@@ -346,31 +357,29 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
                         children: [
                           if (_error != null) _ErrorBox(_error!),
                           _photoPicker(),
+                          if (_profileRole == 'tutor' &&
+                              !widget.onboarding) ...[
+                            const SizedBox(height: 18),
+                            const TutorVerificationCard(),
+                          ],
                           const SizedBox(height: 18),
                           const SectionHeading('About you'),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextFormField(
-                                  controller: _firstName,
-                                  decoration: const InputDecoration(
-                                    labelText: 'First name',
-                                  ),
-                                  validator: _requiredValidator,
-                                ),
+                          _responsiveFields([
+                            TextFormField(
+                              controller: _firstName,
+                              decoration: const InputDecoration(
+                                labelText: 'First name',
                               ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: TextFormField(
-                                  controller: _lastName,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Last name',
-                                  ),
-                                  validator: _requiredValidator,
-                                ),
+                              validator: _requiredValidator,
+                            ),
+                            TextFormField(
+                              controller: _lastName,
+                              decoration: const InputDecoration(
+                                labelText: 'Last name',
                               ),
-                            ],
-                          ),
+                              validator: _requiredValidator,
+                            ),
+                          ]),
                           const SizedBox(height: 12),
                           TextFormField(
                             controller: _middleName,
@@ -378,6 +387,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
                               labelText: 'Middle name (optional)',
                             ),
                           ),
+                          const SizedBox(height: 12),
                           TextFormField(
                             controller: _headline,
                             maxLength: 120,
@@ -482,27 +492,20 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
                             ),
                           ),
                           const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextFormField(
-                                  controller: _gradeLevel,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Grade or level',
-                                  ),
-                                ),
+                          _responsiveFields([
+                            TextFormField(
+                              controller: _gradeLevel,
+                              decoration: const InputDecoration(
+                                labelText: 'Grade or level',
                               ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: TextFormField(
-                                  controller: _course,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Course or subject',
-                                  ),
-                                ),
+                            ),
+                            TextFormField(
+                              controller: _course,
+                              decoration: const InputDecoration(
+                                labelText: 'Course or subject',
                               ),
-                            ],
-                          ),
+                            ),
+                          ]),
                           const SizedBox(height: 12),
                           TextFormField(
                             controller: _education,
@@ -521,20 +524,31 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
                             ),
                           ],
                           const SizedBox(height: 12),
-                          TextFormField(
-                            controller: _barangay,
+                          DropdownButtonFormField<String>(
+                            initialValue: _barangay,
+                            isExpanded: true,
                             decoration: const InputDecoration(
                               labelText: 'Barangay',
                             ),
-                            validator: _requiredValidator,
+                            items: [
+                              for (final barangay in cabadbaranBarangays)
+                                DropdownMenuItem(
+                                  value: barangay,
+                                  child: Text(barangay),
+                                ),
+                            ],
+                            validator: (value) => value == null
+                                ? 'Choose a barangay in Cabadbaran City.'
+                                : null,
+                            onChanged: (value) =>
+                                setState(() => _barangay = value),
                           ),
                           const SizedBox(height: 12),
-                          TextFormField(
-                            controller: _city,
+                          InputDecorator(
                             decoration: const InputDecoration(
-                              labelText: 'City or municipality',
+                              labelText: 'City / province',
                             ),
-                            validator: _requiredValidator,
+                            child: Text('$cabadbaranCity, $cabadbaranProvince'),
                           ),
                           const SizedBox(height: 12),
                           DropdownButtonFormField<String>(
@@ -614,31 +628,24 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
                             ),
                           ] else ...[
                             const SectionHeading('Budget per hour'),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: _budgetMin,
-                                    keyboardType: TextInputType.number,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Minimum PHP',
-                                    ),
-                                    validator: _moneyValidator,
-                                  ),
+                            _responsiveFields([
+                              TextFormField(
+                                controller: _budgetMin,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  labelText: 'Minimum PHP',
                                 ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: _budgetMax,
-                                    keyboardType: TextInputType.number,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Maximum PHP',
-                                    ),
-                                    validator: _moneyValidator,
-                                  ),
+                                validator: _moneyValidator,
+                              ),
+                              TextFormField(
+                                controller: _budgetMax,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  labelText: 'Maximum PHP',
                                 ),
-                              ],
-                            ),
+                                validator: _moneyValidator,
+                              ),
+                            ]),
                           ],
                           const SizedBox(height: 22),
                           BusyButton(
@@ -661,37 +668,69 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
 
   Widget _photoPicker() {
     final imageUrl = _photoUrl;
-    return Row(
-      children: [
-        CircleAvatar(
-          radius: 34,
-          backgroundColor: context.appPalette.creamBorder,
-          backgroundImage: imageUrl == null || imageUrl.isEmpty
-              ? null
-              : NetworkImage(
-                  ref.read(apiClientProvider).resolveMediaUrl(imageUrl),
-                ),
-          child: imageUrl == null || imageUrl.isEmpty
-              ? const Icon(Icons.person_outline, size: 32)
-              : null,
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: OutlinedButton.icon(
-            onPressed: _uploadingPhoto ? null : _choosePhoto,
-            icon: _uploadingPhoto
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.add_a_photo_outlined),
-            label: const Text('Add a profile photo'),
-          ),
-        ),
-      ],
+    final avatar = CircleAvatar(
+      radius: 34,
+      backgroundColor: context.appPalette.creamBorder,
+      backgroundImage: imageUrl == null || imageUrl.isEmpty
+          ? null
+          : NetworkImage(ref.read(apiClientProvider).resolveMediaUrl(imageUrl)),
+      child: imageUrl == null || imageUrl.isEmpty
+          ? const Icon(Icons.person_outline, size: 32)
+          : null,
+    );
+    final picker = OutlinedButton.icon(
+      onPressed: _uploadingPhoto ? null : _choosePhoto,
+      icon: _uploadingPhoto
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.add_a_photo_outlined),
+      label: const Text('Add a profile photo'),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) => constraints.maxWidth < 420
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(alignment: Alignment.centerLeft, child: avatar),
+                const SizedBox(height: 10),
+                picker,
+              ],
+            )
+          : Row(
+              children: [
+                avatar,
+                const SizedBox(width: 14),
+                Expanded(child: picker),
+              ],
+            ),
     );
   }
+
+  Widget _responsiveFields(List<Widget> fields) => LayoutBuilder(
+    builder: (context, constraints) {
+      if (constraints.maxWidth < 560) {
+        return Column(
+          children: [
+            for (var index = 0; index < fields.length; index++) ...[
+              if (index > 0) const SizedBox(height: 12),
+              fields[index],
+            ],
+          ],
+        );
+      }
+      return Row(
+        children: [
+          for (var index = 0; index < fields.length; index++) ...[
+            if (index > 0) const SizedBox(width: 8),
+            Expanded(child: fields[index]),
+          ],
+        ],
+      );
+    },
+  );
 
   Widget _subjectTile(Map<String, dynamic> subject) {
     final id = subject['id']?.toString() ?? '';
@@ -762,37 +801,51 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
 
   Widget _availabilityRow(int index) {
     final slot = _slots[index];
+    final dayField = DropdownButtonFormField<String>(
+      initialValue: slot.day,
+      decoration: const InputDecoration(labelText: 'Day'),
+      items: [
+        for (final entry in _days.entries)
+          DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+      ],
+      onChanged: (value) => setState(() => slot.day = value ?? slot.day),
+    );
+    final removeButton = IconButton(
+      onPressed: _slots.length == 1
+          ? null
+          : () => setState(() {
+              _slots.removeAt(index).dispose();
+            }),
+      icon: const Icon(Icons.remove_circle_outline),
+      tooltip: 'Remove time',
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 2,
-            child: DropdownButtonFormField<String>(
-              initialValue: slot.day,
-              decoration: const InputDecoration(labelText: 'Day'),
-              items: [
-                for (final entry in _days.entries)
-                  DropdownMenuItem(value: entry.key, child: Text(entry.value)),
-              ],
-              onChanged: (value) =>
-                  setState(() => slot.day = value ?? slot.day),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(child: _timeField(slot.start, 'Start')),
-          const SizedBox(width: 8),
-          Expanded(child: _timeField(slot.end, 'End')),
-          IconButton(
-            onPressed: _slots.length == 1
-                ? null
-                : () => setState(() {
-                    _slots.removeAt(index).dispose();
-                  }),
-            icon: const Icon(Icons.remove_circle_outline),
-            tooltip: 'Remove time',
-          ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) => constraints.maxWidth < 560
+            ? Column(
+                children: [
+                  dayField,
+                  Row(
+                    children: [
+                      Expanded(child: _timeField(slot.start, 'Start')),
+                      const SizedBox(width: 8),
+                      Expanded(child: _timeField(slot.end, 'End')),
+                      removeButton,
+                    ],
+                  ),
+                ],
+              )
+            : Row(
+                children: [
+                  Expanded(flex: 2, child: dayField),
+                  const SizedBox(width: 8),
+                  Expanded(child: _timeField(slot.start, 'Start')),
+                  const SizedBox(width: 8),
+                  Expanded(child: _timeField(slot.end, 'End')),
+                  removeButton,
+                ],
+              ),
       ),
     );
   }
@@ -864,6 +917,18 @@ int? _toCentavos(String value) {
 
 String? _requiredValidator(String? value) =>
     value == null || value.trim().isEmpty ? 'This field is required.' : null;
+
+Future<bool> _validateAndReveal(GlobalKey<FormState> formKey) async {
+  final invalidFields = formKey.currentState!.validateGranularly();
+  if (invalidFields.isEmpty) return true;
+
+  await Scrollable.ensureVisible(
+    invalidFields.first.context,
+    duration: const Duration(milliseconds: 250),
+    alignment: 0.2,
+  );
+  return false;
+}
 
 String? _moneyValidator(String? value) {
   final amount = num.tryParse(value ?? '');

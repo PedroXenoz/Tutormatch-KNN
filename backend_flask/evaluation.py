@@ -27,6 +27,7 @@ import json
 import random
 import sys
 from collections import defaultdict
+from dataclasses import asdict
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -35,7 +36,8 @@ sys.path.insert(0, str(BASE_DIR))
 import app  # noqa: E402
 import db  # noqa: E402
 from knn_ranking import (  # noqa: E402
-    DEFAULT_K as KNN_K,
+    DEFAULT_K as KNN_DEFAULT_K,
+    KNNConfig,
     leave_one_query_out_rankings,
     match_features,
 )
@@ -249,8 +251,58 @@ def main():
         type=Path,
         help="Optional path to write the full evaluation result as JSON.",
     )
+    parser.add_argument(
+        "--knn-k",
+        type=int,
+        default=KNN_DEFAULT_K,
+        help="Number of neighbors for KNN (default: 3).",
+    )
+    parser.add_argument(
+        "--knn-weights",
+        choices=("uniform", "distance"),
+        default="uniform",
+        help="Neighbor voting weights (default: uniform).",
+    )
+    parser.add_argument(
+        "--knn-algorithm",
+        choices=("auto", "ball_tree", "kd_tree", "brute"),
+        default="auto",
+        help="Neighbor-search algorithm (default: auto).",
+    )
+    parser.add_argument(
+        "--knn-leaf-size",
+        type=int,
+        default=30,
+        help="Leaf size for tree-based neighbor search (default: 30).",
+    )
+    parser.add_argument(
+        "--knn-metric",
+        default="minkowski",
+        help="Scikit-learn neighbor distance metric (default: minkowski).",
+    )
+    parser.add_argument(
+        "--knn-p",
+        type=float,
+        default=2,
+        help="Minkowski power parameter (default: 2, Euclidean distance).",
+    )
+    parser.add_argument(
+        "--knn-jobs",
+        type=int,
+        default=None,
+        help="Parallel jobs for neighbor search (default: scikit-learn setting).",
+    )
     args = parser.parse_args()
 
+    knn_config = KNNConfig(
+        n_neighbors=args.knn_k,
+        weights=args.knn_weights,
+        algorithm=args.knn_algorithm,
+        leaf_size=args.knn_leaf_size,
+        metric=args.knn_metric,
+        p=args.knn_p,
+        n_jobs=args.knn_jobs,
+    )
     labels = json.loads(args.labels.read_text(encoding="utf-8"))
     counts = request_counts()
     completeness = completeness_map()
@@ -292,7 +344,10 @@ def main():
             "candidates": [
                 {
                     "user_id": result["profile"]["userId"],
-                    "features": match_features(result["match"]),
+                    "features": match_features(
+                        result["match"],
+                        app.MATCH_WEIGHTS,
+                    ),
                     "relevant": result["profile"]["userId"] in relevant_ids,
                 }
                 for result in pool_results
@@ -355,7 +410,10 @@ def main():
             ]
         )
 
-    knn_rankings = leave_one_query_out_rankings(knn_queries, k=KNN_K)
+    knn_rankings = leave_one_query_out_rankings(
+        knn_queries,
+        config=knn_config,
+    )
     for index, query in enumerate(knn_queries):
         ranked_candidates = knn_rankings[query["id"]]
         ranked_ids = [candidate["user_id"] for candidate in ranked_candidates]
@@ -458,8 +516,10 @@ def main():
         output = {
             "labelsFile": str(args.labels),
             "knn": {
+                "model": "sklearn.neighbors.KNeighborsClassifier",
                 "method": "leave_one_query_out",
-                "k": KNN_K,
+                "k": knn_config.n_neighbors,
+                "parameters": asdict(knn_config),
                 "features": [
                     "subject",
                     "availability",

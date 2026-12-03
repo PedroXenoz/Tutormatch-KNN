@@ -8,6 +8,13 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import 'recaptcha_html.dart';
 
+/// reCAPTCHA renders a 304px wide checkbox and opens its image challenge in a
+/// fixed overlay inside the same viewport. The widget starts short so the page
+/// stays tidy, then grows to give the whole quiz enough room to appear.
+const double _captchaWidth = 304;
+const double _captchaCollapsedHeight = 100;
+const double _captchaExpandedHeight = 600;
+
 class RecaptchaChallenge extends StatefulWidget {
   const RecaptchaChallenge({
     required this.siteKey,
@@ -29,6 +36,7 @@ class RecaptchaChallenge extends StatefulWidget {
 class _RecaptchaChallengeState extends State<RecaptchaChallenge> {
   WebViewController? _controller;
   bool _loading = true;
+  bool _expanded = false;
   String? _loadError;
 
   @override
@@ -61,6 +69,13 @@ class _RecaptchaChallengeState extends State<RecaptchaChallenge> {
         _loadError = 'Could not open the security check. Please try again.';
       });
       widget.onError(error.message ?? _loadError!);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadError = 'Could not open the security check. Please try again.';
+      });
+      widget.onError(_loadError!);
     }
   }
 
@@ -87,6 +102,12 @@ class _RecaptchaChallengeState extends State<RecaptchaChallenge> {
         return;
       case 'expired':
         widget.onToken(null);
+        return;
+      case 'resize':
+        final expanded = decoded['value'] == 'expanded';
+        if (expanded != _expanded) {
+          setState(() => _expanded = expanded);
+        }
         return;
       case 'error':
         final message = decoded['value'];
@@ -118,33 +139,32 @@ class _RecaptchaChallengeState extends State<RecaptchaChallenge> {
       );
     }
 
-    if (_loadError != null) {
-      return SizedBox(
-        width: 304,
-        height: 100,
-        child: Center(child: Text(_loadError!)),
-      );
-    }
-
     final controller = _controller;
-    if (controller == null || _loading) {
-      return const SizedBox(
-        width: 304,
-        height: 100,
-        child: Center(
-          child: SizedBox(
-            width: 20,
-            height: 20,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
-      );
-    }
+    final challenge = _loadError != null
+        ? Center(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                _loadError!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12.5, height: 1.5),
+              ),
+            ),
+          )
+        : controller == null || _loading
+        ? const Center(
+            child: SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          )
+        : WebViewWidget(controller: controller);
 
     return SizedBox(
-      width: 304,
-      height: 100,
-      child: WebViewWidget(controller: controller),
+      width: _captchaWidth,
+      height: _expanded ? _captchaExpandedHeight : _captchaCollapsedHeight,
+      child: challenge,
     );
   }
 }

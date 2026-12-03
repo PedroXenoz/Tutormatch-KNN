@@ -217,11 +217,26 @@ class _BlockedUsersScreenState extends ConsumerState<BlockedUsersScreen> {
                     child: ListTile(
                       leading: CircleAvatar(
                         backgroundColor: context.appPalette.creamBorder,
-                        child: Text(
-                          (block['name']?.toString() ?? '?')
-                              .substring(0, 1)
-                              .toUpperCase(),
-                        ),
+                        backgroundImage:
+                            block['photoUrl'] == null ||
+                                block['photoUrl'].toString().isEmpty
+                            ? null
+                            : NetworkImage(
+                                ref
+                                    .read(apiClientProvider)
+                                    .resolveMediaUrl(
+                                      block['photoUrl'].toString(),
+                                    ),
+                              ),
+                        child:
+                            block['photoUrl'] == null ||
+                                block['photoUrl'].toString().isEmpty
+                            ? Text(
+                                (block['name']?.toString() ?? '?')
+                                    .substring(0, 1)
+                                    .toUpperCase(),
+                              )
+                            : null,
                       ),
                       title: Text(block['name']?.toString() ?? 'Member'),
                       subtitle: Text(block['role']?.toString() ?? ''),

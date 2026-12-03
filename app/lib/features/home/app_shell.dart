@@ -18,6 +18,10 @@ class AppShell extends ConsumerWidget {
     final unreadState = ref.watch(unreadNotificationsProvider);
     final unread = unreadState.hasValue ? unreadState.requireValue : 0;
     final user = ref.watch(authControllerProvider).user;
+    final photoUrl = user?.photoUrl;
+    final userPhotoUrl = photoUrl == null || photoUrl.isEmpty
+        ? null
+        : ref.read(apiClientProvider).resolveMediaUrl(photoUrl);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -34,6 +38,8 @@ class AppShell extends ConsumerWidget {
                     unreadError: unreadState.hasError,
                     userName: user?.name ?? '',
                     userRole: user?.role ?? '',
+                    userPhotoUrl: userPhotoUrl,
+                    onAdminSelected: () => context.go('/admin'),
                     onDestinationSelected: (index) =>
                         context.go(_routeFor(index)),
                   ),
@@ -44,6 +50,7 @@ class AppShell extends ConsumerWidget {
           );
         }
 
+        final phoneLayout = constraints.maxWidth < 620;
         return Scaffold(
           backgroundColor: context.appPalette.cream,
           drawer: Drawer(
@@ -54,6 +61,11 @@ class AppShell extends ConsumerWidget {
               unreadError: unreadState.hasError,
               userName: user?.name ?? '',
               userRole: user?.role ?? '',
+              userPhotoUrl: userPhotoUrl,
+              onAdminSelected: () {
+                Navigator.of(context).pop();
+                context.go('/admin');
+              },
               onDestinationSelected: (index) {
                 Navigator.of(context).pop();
                 context.go(_routeFor(index));
@@ -88,10 +100,79 @@ class AppShell extends ConsumerWidget {
             ),
           ),
           body: child,
+          bottomNavigationBar: phoneLayout
+              ? NavigationBar(
+                  selectedIndex: selectedIndex,
+                  labelBehavior:
+                      NavigationDestinationLabelBehavior.onlyShowSelected,
+                  onDestinationSelected: (index) =>
+                      context.go(_routeFor(index)),
+                  destinations: [
+                    NavigationDestination(
+                      icon: _MobileNavigationIcon(
+                        icon: Icons.search_rounded,
+                        selected: selectedIndex == 0,
+                      ),
+                      label: 'Search',
+                    ),
+                    NavigationDestination(
+                      icon: _MobileNavigationIcon(
+                        icon: Icons.inbox_outlined,
+                        selected: selectedIndex == 1,
+                      ),
+                      label: 'Requests',
+                    ),
+                    NavigationDestination(
+                      icon: _MobileNavigationIcon(
+                        icon: Icons.chat_bubble_outline_rounded,
+                        selected: selectedIndex == 2,
+                      ),
+                      label: 'Chats',
+                    ),
+                    NavigationDestination(
+                      icon: Badge(
+                        isLabelVisible: unreadState.hasError || unread > 0,
+                        label: Text(
+                          unreadState.hasError
+                              ? '!'
+                              : (unread > 9 ? '9+' : '$unread'),
+                        ),
+                        child: _MobileNavigationIcon(
+                          icon: Icons.notifications_none_rounded,
+                          selected: selectedIndex == 3,
+                        ),
+                      ),
+                      label: 'Notifications',
+                    ),
+                    NavigationDestination(
+                      icon: _MobileNavigationIcon(
+                        icon: Icons.person_outline_rounded,
+                        selected: selectedIndex == 4,
+                      ),
+                      label: 'Profile',
+                    ),
+                  ],
+                )
+              : null,
         );
       },
     );
   }
+}
+
+class _MobileNavigationIcon extends StatelessWidget {
+  const _MobileNavigationIcon({required this.icon, required this.selected});
+
+  final IconData icon;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) => AnimatedScale(
+    scale: selected ? 1.08 : 1,
+    duration: const Duration(milliseconds: 160),
+    curve: Curves.easeOutCubic,
+    child: Icon(icon),
+  );
 }
 
 class _DesktopSidebar extends StatelessWidget {
@@ -101,6 +182,8 @@ class _DesktopSidebar extends StatelessWidget {
     required this.unreadError,
     required this.userName,
     required this.userRole,
+    required this.userPhotoUrl,
+    required this.onAdminSelected,
     required this.onDestinationSelected,
   });
 
@@ -109,6 +192,8 @@ class _DesktopSidebar extends StatelessWidget {
   final bool unreadError;
   final String userName;
   final String userRole;
+  final String? userPhotoUrl;
+  final VoidCallback onAdminSelected;
   final ValueChanged<int> onDestinationSelected;
 
   @override
@@ -185,6 +270,13 @@ class _DesktopSidebar extends StatelessWidget {
                 selected: selectedIndex == 4,
                 onPressed: () => onDestinationSelected(4),
               ),
+              if (userRole == 'admin')
+                _SidebarDestination(
+                  icon: Icons.admin_panel_settings_outlined,
+                  label: 'Admin dashboard',
+                  selected: false,
+                  onPressed: onAdminSelected,
+                ),
               const Spacer(),
               const Divider(height: 24),
               Row(
@@ -193,10 +285,15 @@ class _DesktopSidebar extends StatelessWidget {
                     radius: 21,
                     backgroundColor: context.appPalette.creamBorder,
                     foregroundColor: context.appPalette.ink,
-                    child: Text(
-                      userName.isEmpty ? 'T' : userName[0].toUpperCase(),
-                      style: const TextStyle(fontWeight: FontWeight.w800),
-                    ),
+                    backgroundImage: userPhotoUrl == null
+                        ? null
+                        : NetworkImage(userPhotoUrl!),
+                    child: userPhotoUrl == null
+                        ? Text(
+                            userName.isEmpty ? 'T' : userName[0].toUpperCase(),
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          )
+                        : null,
                   ),
                   const SizedBox(width: 11),
                   Expanded(

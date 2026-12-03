@@ -14,12 +14,22 @@ class AuthUser {
     required this.role,
     required this.name,
     required this.email,
+    this.photoUrl,
   });
 
   final int id;
   final String role;
   final String name;
   final String email;
+  final String? photoUrl;
+
+  AuthUser copyWith({String? photoUrl}) => AuthUser(
+    id: id,
+    role: role,
+    name: name,
+    email: email,
+    photoUrl: photoUrl ?? this.photoUrl,
+  );
 
   factory AuthUser.fromJson(Map<String, dynamic> json) {
     final rawId = json['id'];
@@ -28,6 +38,7 @@ class AuthUser {
       role: json['role']?.toString() ?? 'student',
       name: json['name']?.toString() ?? '',
       email: json['email']?.toString() ?? '',
+      photoUrl: json['photoUrl']?.toString(),
     );
   }
 }
@@ -144,6 +155,16 @@ class AuthController extends Notifier<AuthState> {
       initialized: true,
       user: user,
       onboardingRequired: response['requiredComplete'] != true,
+    );
+  }
+
+  void updateProfilePhoto(String photoUrl) {
+    final user = state.user;
+    if (user == null) return;
+    state = AuthState(
+      initialized: true,
+      user: user.copyWith(photoUrl: photoUrl),
+      onboardingRequired: state.onboardingRequired,
     );
   }
 

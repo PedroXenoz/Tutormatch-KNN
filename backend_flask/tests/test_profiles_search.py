@@ -172,6 +172,27 @@ def test_profile_contract_validation_and_completeness(
     assert not_a_boolean.status_code == 200
     assert not_a_boolean.get_json()["profile"]["onboardingCompleted"] is True
 
+    unsupported_area = client.patch(
+        "/api/me/profile",
+        headers=headers,
+        json={"area": {"barangay": "Butuan", "city": "Cabadbaran City"}},
+    )
+    assert unsupported_area.status_code == 400
+    assert "Cabadbaran City" in unsupported_area.get_json()["error"]["fields"][
+        "area"
+    ]
+
+    canonical_area = client.patch(
+        "/api/me/profile",
+        headers=headers,
+        json={"area": {"barangay": "del pilar", "city": "cabadbaran city"}},
+    )
+    assert canonical_area.status_code == 200
+    assert canonical_area.get_json()["profile"]["area"] == {
+        "barangay": "Del Pilar",
+        "city": "Cabadbaran City",
+    }
+
 
 def test_search_score_and_public_profile_privacy(client, phase3_profiles):
     student = phase3_profiles["create"]("student")
@@ -263,6 +284,38 @@ def test_avatar_upload_replaces_previous_file_and_updates_profile(
     )
     assert invalid.status_code == 400
 
+    at_limit_data = _PNG + b"x" * (10 * 1024 * 1024 - len(_PNG))
+    at_limit = client.post(
+        "/api/me/photo",
+        headers=headers,
+        data={"photo": (io.BytesIO(at_limit_data), "avatar.png")},
+        content_type="multipart/form-data",
+    )
+    assert at_limit.status_code == 201
+    at_limit_path = (
+        tmp_path
+        / "uploads"
+        / "avatars"
+        / at_limit.get_json()["photoUrl"].rsplit("/", 1)[1]
+    )
+    assert at_limit_path.stat().st_size == 10 * 1024 * 1024
+
+    oversized = client.post(
+        "/api/me/photo",
+        headers=headers,
+        data={
+            "photo": (
+                io.BytesIO(b"x" * (10 * 1024 * 1024 + 1)),
+                "oversized.png",
+            )
+        },
+        content_type="multipart/form-data",
+    )
+    assert oversized.status_code == 400
+    assert oversized.get_json()["error"]["fields"]["photo"] == (
+        "Keep the image at or under 10 MB."
+    )
+
     first = client.post(
         "/api/me/photo",
         headers=headers,
@@ -290,6 +343,33 @@ def test_avatar_upload_replaces_previous_file_and_updates_profile(
     profile = client.get("/api/me/profile", headers=headers).get_json()["profile"]
     assert profile["photoUrl"] == second_url
     assert profile["completeness"] == 95
+    auth_user = client.get("/api/auth/me", headers=headers).get_json()["user"]
+    assert auth_user["photoUrl"] == second_url
+
+
+def test_avatar_upload_uses_configured_storage_directory(
+    client,
+    monkeypatch,
+    phase3_profiles,
+    tmp_path,
+):
+    user = phase3_profiles["create"]("student")
+    headers = _auth_headers(client, user["email"])
+    storage_dir = tmp_path / "persistent-uploads"
+    monkeypatch.setenv("UPLOADS_DIR", str(storage_dir))
+
+    response = client.post(
+        "/api/me/photo",
+        headers=headers,
+        data={"photo": (io.BytesIO(_PNG), "avatar.png")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 201
+    photo_url = response.get_json()["photoUrl"]
+    stored_photo = storage_dir / "avatars" / photo_url.rsplit("/", 1)[1]
+    assert stored_photo.read_bytes() == _PNG
+    assert client.get(photo_url).data == _PNG
 
 
 def test_style_and_goal_reasons_use_deterministic_tag_order():

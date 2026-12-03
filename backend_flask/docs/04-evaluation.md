@@ -52,17 +52,32 @@ Only accounts with `@example.test` emails are included in the evaluation pool. R
 | `subject_only` | Matching subject and level, then verification and name |
 | `popularity` | Number of requests involving the candidate, then profile completeness |
 | `random` | Uniform shuffle with a fixed seed (`42`) for reproducibility |
-| `knn_content_based` | K-nearest-neighbor relevance prediction using the existing five weighted match-breakdown features |
+| `knn_content_based` | Scikit-learn `KNeighborsClassifier` relevance prediction using five unweighted match-component features |
 
 All models use the same candidate pools and relevance labels. KNN uses
 leave-one-query-out evaluation: each query is ranked using labeled
-query/candidate examples from the other queries, never its own labels. It uses
-`k = 3`, Euclidean distance over the five match-breakdown features, and the
-mean relevance label of the nearest examples. Examples tied at the k-th
-distance are all included. Tied candidate predictions preserve the current
-weighted ranker's order. These features reuse the current weighted ranker's
-breakdown; KNN does not yet learn feature weights or introduce new profile
-signals.
+query/candidate examples from the other queries, never its own labels. The
+classifier predicts the probability of the positive (relevant) class. Its
+default configuration is `k = 3`, uniform voting, and Euclidean distance
+(Minkowski `p = 2`). Scikit-learn's configured neighbor count and vote
+weighting are used; candidate ties preserve their original weighted-ranker
+order.
+
+The evaluator supports the main `KNeighborsClassifier` options:
+`--knn-k`, `--knn-weights`, `--knn-algorithm`, `--knn-leaf-size`,
+`--knn-metric`, `--knn-p`, and `--knn-jobs`. For example:
+
+```powershell
+py evaluation.py --knn-k 5 --knn-weights distance --knn-metric manhattan
+```
+
+The evaluator reconstructs the five raw 0–1 component scores from the
+current ranker's weighted breakdown using `MATCH_WEIGHTS`, so the ranking
+weights are not applied a second time inside the distance calculation. Since
+the API breakdown rounds contributions to four decimal places, reconstructed
+scores are approximate. These are still the current ranker's match
+components, not independently engineered raw profile signals. KNN does not
+yet learn feature weights or introduce new profile signals.
 
 The KNN result is an offline experiment only. It does not change production
 search ranking. The current hand-labeled set is small, so its KNN metrics are
@@ -122,13 +137,15 @@ random           | 0.4444 | 0.3703 | 0.2222 | 0.7222
 - P@3 and P@5 are identical across models because every relevant candidate already appears in the top three. With four demo profiles per role, most pools contain only one to three compatible candidates.
 - These results are a sanity check, not evidence of superiority over a large-scale search system. The strongest defensible claim is that the current ranker preserves subject relevance while adding the other product signals.
 
-### KNN pilot run (2026-12-02)
+### Scikit-learn KNN run (2026-12-02)
 
-The leave-one-query-out KNN run on the current nine-query demo set scored
-P@1 `1.0`, P@3 `0.3703`, P@5 `0.2222`, and MRR `1.0`. The current weighted
-ranker scored the same on that run, so KNN did not improve ranking quality on
-this small set. Treat this as a pipeline check, not evidence to replace the
-production ranker.
+The default leave-one-query-out classifier (`k = 3`, uniform weights,
+Minkowski `p = 2`) scored P@1 `1.0`, P@3 `0.3703`, P@5 `0.2222`, and MRR
+`1.0` on the current nine-query demo set. A second run with `k = 5`, distance
+weights, Manhattan distance, and brute-force neighbor search produced the
+same aggregate metrics. The current weighted ranker scored the same, so KNN
+has not improved ranking quality on this small set. Treat these runs as
+pipeline checks, not evidence to replace the production ranker.
 
 ## 7. Live interaction metrics
 

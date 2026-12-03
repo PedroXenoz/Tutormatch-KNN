@@ -8,7 +8,9 @@ outbox.log
 uploads/*
 !uploads/.gitkeep
 !uploads/avatars/
+uploads/avatars/*
 !uploads/avatars/.gitkeep
+private_verification/
 
 # Python
 __pycache__/

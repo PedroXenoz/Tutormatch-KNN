@@ -24,7 +24,6 @@ class AppPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final compact = MediaQuery.sizeOf(context).width < 1024;
     final headerActions = <Widget>[
       ...?actions,
       const ThemeModeToggleButton(compact: true),
@@ -34,6 +33,7 @@ class AppPage extends StatelessWidget {
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
+            final compact = constraints.maxWidth < 1024;
             final narrow = constraints.maxWidth < 600;
             final titleStyle = Theme.of(context).textTheme.headlineMedium
                 ?.copyWith(fontSize: compact ? 31 : 38, height: 1.08);
@@ -177,6 +177,7 @@ Future<void> _confirmAndSignOut(BuildContext context, WidgetRef ref) async {
           child: const Text('Cancel'),
         ),
         FilledButton(
+          style: FilledButton.styleFrom(minimumSize: const Size(120, 48)),
           onPressed: () => Navigator.pop(context, true),
           child: const Text('Sign out'),
         ),

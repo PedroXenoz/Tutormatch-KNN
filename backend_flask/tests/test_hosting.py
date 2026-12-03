@@ -10,7 +10,12 @@ def client():
 
 @pytest.mark.parametrize(
     "origin",
-    ["http://localhost", "http://127.0.0.1"],
+    [
+        "http://localhost",
+        "http://127.0.0.1",
+        "http://localhost:8081",
+        "http://127.0.0.1:8081",
+    ],
 )
 def test_cors_preflight_allows_only_configured_origins(client, origin):
     response = client.options(
@@ -46,6 +51,27 @@ def test_cors_does_not_allow_unlisted_origins(client, origin):
     )
 
     assert "Access-Control-Allow-Origin" not in response.headers
+
+
+def test_cors_allows_configured_deployment_origin(client, monkeypatch):
+    origin = "https://tutormatch.onrender.com"
+    monkeypatch.setenv("CORS_ALLOWED_ORIGINS", f"{origin}/")
+    monkeypatch.setattr(
+        flask_app,
+        "CORS_ALLOWED_ORIGINS",
+        flask_app._configured_cors_origins(),
+    )
+
+    response = client.options(
+        "/api/me/photo",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+
+    assert response.headers["Access-Control-Allow-Origin"] == origin
 
 
 def test_health_route_and_legacy_api_alias(client, monkeypatch):

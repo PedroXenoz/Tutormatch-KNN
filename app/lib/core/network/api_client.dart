@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 
 import 'token_storage.dart';
@@ -135,12 +137,35 @@ class ApiClient {
     }
   }
 
-  Future<Map<String, dynamic>> uploadPhoto(String path) async {
+  Future<Map<String, dynamic>> uploadPhoto({
+    required Uint8List bytes,
+    required String fileName,
+  }) async {
     try {
       final form = FormData.fromMap({
-        'photo': await MultipartFile.fromFile(path),
+        'photo': MultipartFile.fromBytes(bytes, filename: fileName),
       });
       final response = await _dio.post<dynamic>('/api/me/photo', data: form);
+      return _asMap(response.data);
+    } on DioException catch (error) {
+      throw ApiFailure.fromDio(error);
+    }
+  }
+
+  Future<Map<String, dynamic>> uploadVerificationEvidence({
+    required Uint8List bytes,
+    required String fileName,
+    required String note,
+  }) async {
+    try {
+      final form = FormData.fromMap({
+        'evidence': MultipartFile.fromBytes(bytes, filename: fileName),
+        'note': note,
+      });
+      final response = await _dio.post<dynamic>(
+        '/api/me/verification',
+        data: form,
+      );
       return _asMap(response.data);
     } on DioException catch (error) {
       throw ApiFailure.fromDio(error);

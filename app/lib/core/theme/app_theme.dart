@@ -105,6 +105,17 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
   final palette = brightness == Brightness.dark
       ? AppPalette.dark
       : AppPalette.light;
+  final interactionOverlay = WidgetStateProperty.resolveWith<Color?>((states) {
+    if (states.contains(WidgetState.disabled)) return Colors.transparent;
+    if (states.contains(WidgetState.pressed)) {
+      return palette.orange.withValues(alpha: 0.14);
+    }
+    if (states.contains(WidgetState.hovered) ||
+        states.contains(WidgetState.focused)) {
+      return palette.orange.withValues(alpha: 0.08);
+    }
+    return null;
+  });
   final scheme =
       ColorScheme.fromSeed(
         seedColor: palette.orange,
@@ -127,6 +138,9 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
     colorScheme: scheme,
     extensions: [palette],
     fontFamily: 'PlusJakartaSans',
+    hoverColor: palette.orange.withValues(alpha: 0.08),
+    focusColor: palette.orange.withValues(alpha: 0.08),
+    splashColor: palette.orange.withValues(alpha: 0.14),
     scaffoldBackgroundColor: palette.cream,
     appBarTheme: AppBarTheme(
       backgroundColor: palette.cream,
@@ -178,7 +192,7 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
         minimumSize: const Size.fromHeight(52),
         shape: const StadiumBorder(),
         textStyle: const TextStyle(fontWeight: FontWeight.w700),
-      ),
+      ).copyWith(overlayColor: interactionOverlay),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
@@ -186,10 +200,17 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
         side: BorderSide(color: palette.creamBorder),
         minimumSize: const Size.fromHeight(48),
         shape: const StadiumBorder(),
-      ),
+      ).copyWith(overlayColor: interactionOverlay),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: ButtonStyle(overlayColor: interactionOverlay),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: ButtonStyle(overlayColor: interactionOverlay),
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: ButtonStyle(
+        overlayColor: interactionOverlay,
         backgroundColor: WidgetStateProperty.resolveWith((states) {
           return states.contains(WidgetState.selected)
               ? palette.ink

@@ -173,6 +173,7 @@ class _RequestsScreenState extends ConsumerState<RequestsScreen> {
     final status = request['status']?.toString() ?? 'pending';
     final preferred = _mapList(request['preferredSlots']);
     final name = other['name']?.toString() ?? 'TutorMatch member';
+    final photo = other['photoUrl']?.toString();
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
@@ -184,7 +185,14 @@ class _RequestsScreenState extends ConsumerState<RequestsScreen> {
               children: [
                 CircleAvatar(
                   backgroundColor: context.appPalette.creamBorder,
-                  child: Text(name.substring(0, 1).toUpperCase()),
+                  backgroundImage: photo == null || photo.isEmpty
+                      ? null
+                      : NetworkImage(
+                          ref.read(apiClientProvider).resolveMediaUrl(photo),
+                        ),
+                  child: photo == null || photo.isEmpty
+                      ? Text(name.substring(0, 1).toUpperCase())
+                      : null,
                 ),
                 const SizedBox(width: 11),
                 Expanded(

@@ -25,7 +25,7 @@ class _LandingScreenState extends State<LandingScreen> {
   final _stepsKey = GlobalKey();
   final _footerKey = GlobalKey();
   final _revealedSections = <GlobalKey>{};
-  late final bool _showEntrance;
+  bool _showEntrance = false;
 
   List<GlobalKey> get _sectionKeys => [
     _aboutKey,
@@ -144,8 +144,9 @@ class _LandingScreenState extends State<LandingScreen> {
                       visible: _revealedSections.contains(_matchKey),
                       child: Container(
                         key: _matchKey,
-                        child: _MatchSection(
+                        child: _TutorialSection(
                           horizontalPadding: horizontalPadding,
+                          onWatchVideo: _openIntroVideo,
                         ),
                       ),
                     ),
@@ -411,44 +412,11 @@ class _HeroSection extends StatelessWidget {
                               ),
                               const SizedBox(height: 32),
                               Text(
-                                'Choose your path to get started:',
+                                'New to TutorMatch? See how it works.',
                                 style: Theme.of(context).textTheme.bodyMedium
                                     ?.copyWith(fontWeight: FontWeight.w700),
                               ),
-                              const SizedBox(height: 12),
-                              Wrap(
-                                spacing: 12,
-                                runSpacing: 12,
-                                children: [
-                                  FilledButton.icon(
-                                    onPressed: () =>
-                                        context.go('/signup?role=student'),
-                                    icon: const Icon(
-                                      Icons.arrow_forward_rounded,
-                                    ),
-                                    label: const Text('Find My Match'),
-                                    style: FilledButton.styleFrom(
-                                      minimumSize: const Size(190, 54),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 24,
-                                      ),
-                                    ),
-                                  ),
-                                  OutlinedButton.icon(
-                                    onPressed: () =>
-                                        context.go('/signup?role=tutor'),
-                                    icon: const Icon(Icons.school_outlined),
-                                    label: const Text('Become a Tutor'),
-                                    style: OutlinedButton.styleFrom(
-                                      minimumSize: const Size(190, 54),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 22,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 18),
+                              const SizedBox(height: 8),
                               TextButton.icon(
                                 onPressed: onWatchVideo,
                                 icon: const Icon(
@@ -612,10 +580,7 @@ class _LandingNavigation extends StatelessWidget {
             label: 'Services',
             onPressed: () => onSectionTap(servicesKey),
           ),
-          _NavLink(
-            label: 'Find My Match',
-            onPressed: () => onSectionTap(matchKey),
-          ),
+          _NavLink(label: 'Tutorial', onPressed: () => onSectionTap(matchKey)),
           _NavLink(
             label: 'How It Works',
             onPressed: () => onSectionTap(stepsKey),
@@ -674,7 +639,7 @@ class _LandingNavigation extends StatelessWidget {
                 onPressed: () => _select(sheetContext, servicesKey),
               ),
               _SheetLink(
-                label: 'Find My Match',
+                label: 'Tutorial',
                 onPressed: () => _select(sheetContext, matchKey),
               ),
               _SheetLink(
@@ -903,10 +868,14 @@ class _ServicesSection extends StatelessWidget {
   }
 }
 
-class _MatchSection extends StatelessWidget {
-  const _MatchSection({required this.horizontalPadding});
+class _TutorialSection extends StatelessWidget {
+  const _TutorialSection({
+    required this.horizontalPadding,
+    required this.onWatchVideo,
+  });
 
   final double horizontalPadding;
+  final VoidCallback onWatchVideo;
 
   @override
   Widget build(BuildContext context) {
@@ -923,71 +892,185 @@ class _MatchSection extends StatelessWidget {
         ),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final stacked = constraints.maxWidth < 700;
-            final title = Column(
+            final stacked = constraints.maxWidth < 760;
+            final intro = Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const _Eyebrow('FIND MY MATCH'),
+                const _Eyebrow('TUTORIAL VIDEO'),
                 const SizedBox(height: 16),
                 const _SectionTitle(
-                  firstLine: 'Your next tutor is',
-                  accentLine: 'one match away.',
+                  firstLine: 'See how TutorMatch',
+                  accentLine: 'works.',
                   light: true,
                 ),
                 const SizedBox(height: 20),
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: 520),
+                Text(
+                  'Watch a quick walkthrough of how students and tutors connect.',
+                  style: TextStyle(
+                    color: context.appPalette.cream.withValues(alpha: 0.72),
+                    fontSize: 15,
+                    height: 1.65,
+                  ),
+                ),
+              ],
+            );
+            final video = _TutorialVideoCard(onPressed: onWatchVideo);
+            if (stacked) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [intro, const SizedBox(height: 26), video],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(flex: 8, child: intro),
+                const SizedBox(width: 48),
+                Expanded(flex: 12, child: video),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _TutorialVideoCard extends StatelessWidget {
+  const _TutorialVideoCard({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final borderRadius = BorderRadius.circular(26);
+    return AspectRatio(
+      aspectRatio: 16 / 9,
+      child: Material(
+        color: const Color(0xFF271C18),
+        borderRadius: borderRadius,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: borderRadius,
+          child: Ink(
+            decoration: BoxDecoration(
+              borderRadius: borderRadius,
+              border: Border.all(
+                color: AppColors.orange.withValues(alpha: 0.32),
+              ),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF4A2C22), Color(0xFF171514)],
+              ),
+            ),
+            child: Stack(
+              children: [
+                Positioned(
+                  top: -54,
+                  right: -24,
+                  child: Container(
+                    width: 170,
+                    height: 170,
+                    decoration: BoxDecoration(
+                      color: AppColors.orange.withValues(alpha: 0.12),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: -52,
+                  bottom: -96,
+                  child: Container(
+                    width: 190,
+                    height: 190,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.035),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 20,
+                  left: 20,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(99),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.14),
+                      ),
+                    ),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 7,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.auto_awesome_rounded,
+                            color: AppColors.orange,
+                            size: 14,
+                          ),
+                          SizedBox(width: 7),
+                          Text(
+                            'TUTORMATCH A.I.',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.2,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                Center(
+                  child: Container(
+                    width: 68,
+                    height: 68,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.orange.withValues(alpha: 0.3),
+                          blurRadius: 24,
+                          spreadRadius: 2,
+                        ),
+                      ],
+                    ),
+                    child: const Icon(
+                      Icons.play_arrow_rounded,
+                      color: AppColors.orange,
+                      size: 38,
+                    ),
+                  ),
+                ),
+                const Positioned(
+                  left: 22,
+                  right: 22,
+                  bottom: 20,
                   child: Text(
-                    'Create a free profile, tell us what you need, and see ranked matches in seconds. Students and tutors both start here.',
+                    'A quick guide to getting started',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: context.appPalette.muted,
-                      fontSize: 16,
-                      height: 1.7,
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      height: 1.3,
                     ),
                   ),
                 ),
               ],
-            );
-            final buttons = Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                FilledButton.icon(
-                  onPressed: () => context.go('/signup?role=student'),
-                  icon: const Icon(Icons.search_rounded),
-                  label: const Text('Find a Tutor'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: context.appPalette.cream,
-                    foregroundColor: context.appPalette.ink,
-                    minimumSize: const Size.fromHeight(54),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: () => context.go('/signup?role=tutor'),
-                  icon: const Icon(Icons.school_outlined),
-                  label: const Text('Become a Tutor'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: context.appPalette.cream,
-                    side: BorderSide(color: context.appPalette.creamBorder),
-                    minimumSize: const Size.fromHeight(54),
-                  ),
-                ),
-              ],
-            );
-            if (stacked) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [title, const SizedBox(height: 30), buttons],
-              );
-            }
-            return Row(
-              children: [
-                Expanded(flex: 12, child: title),
-                const SizedBox(width: 48),
-                Expanded(flex: 8, child: buttons),
-              ],
-            );
-          },
+            ),
+          ),
         ),
       ),
     );
@@ -1113,7 +1196,7 @@ class _LandingFooter extends StatelessWidget {
                         onPressed: () => onSectionTap(servicesKey),
                       ),
                       _FooterLink(
-                        label: 'Find My Match',
+                        label: 'Tutorial',
                         onPressed: () => onSectionTap(matchKey),
                       ),
                       _FooterLink(
@@ -1331,14 +1414,18 @@ class _FeatureCardState extends State<_FeatureCard> {
         padding: const EdgeInsets.all(26),
         decoration: BoxDecoration(
           color: context.appPalette.cream,
-          border: Border.all(color: context.appPalette.creamBorder),
+          border: Border.all(
+            color: _hovered
+                ? AppColors.orange.withValues(alpha: 0.4)
+                : context.appPalette.creamBorder,
+          ),
           borderRadius: BorderRadius.circular(26),
           boxShadow: _hovered
               ? [
                   BoxShadow(
-                    color: context.appPalette.ink.withValues(alpha: 0.08),
-                    blurRadius: 22,
-                    offset: const Offset(0, 10),
+                    color: AppColors.orange.withValues(alpha: 0.12),
+                    blurRadius: 24,
+                    offset: const Offset(0, 8),
                   ),
                 ]
               : const [],
@@ -1411,14 +1498,18 @@ class _StepCardState extends State<_StepCard> {
         padding: const EdgeInsets.all(26),
         decoration: BoxDecoration(
           color: context.appPalette.cream,
-          border: Border.all(color: context.appPalette.creamBorder),
+          border: Border.all(
+            color: _hovered
+                ? AppColors.orange.withValues(alpha: 0.4)
+                : context.appPalette.creamBorder,
+          ),
           borderRadius: BorderRadius.circular(26),
           boxShadow: _hovered
               ? [
                   BoxShadow(
-                    color: context.appPalette.ink.withValues(alpha: 0.08),
-                    blurRadius: 22,
-                    offset: const Offset(0, 10),
+                    color: AppColors.orange.withValues(alpha: 0.12),
+                    blurRadius: 24,
+                    offset: const Offset(0, 8),
                   ),
                 ]
               : const [],

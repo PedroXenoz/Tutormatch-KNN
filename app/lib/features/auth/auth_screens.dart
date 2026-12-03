@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/cabadbaran_locations.dart';
 import '../../core/network/api_client.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_mode_toggle.dart';
 import '../../core/widgets/app_widgets.dart';
-import 'recaptcha_challenge.dart';
+import 'security_verification_screen.dart';
 
 const _questionBank = <Map<String, String>>[
   {
@@ -109,6 +110,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     });
   }
 
+  Future<void> _openSecurityCheck() async {
+    if (!mounted || !_captchaEnabled) return;
+    setState(() => _captchaError = null);
+    await Navigator.of(context, rootNavigator: true).push<void>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => SecurityVerificationScreen(
+          siteKey: _captchaSiteKey,
+          resetVersion: _captchaResetVersion,
+          onToken: _onCaptchaToken,
+          onError: _onCaptchaError,
+        ),
+      ),
+    );
+  }
+
   Widget _captchaPanel(BuildContext context) {
     final theme = Theme.of(context);
     final borderColor = theme.colorScheme.outlineVariant;
@@ -159,21 +176,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 children: [
                   const Icon(Icons.verified_user_outlined, size: 20),
                   const SizedBox(width: 8),
-                  Text(
-                    'Security verification',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
+                  Expanded(
+                    child: Text(
+                      'Security verification',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 8),
-              RecaptchaChallenge(
-                siteKey: _captchaSiteKey,
-                resetVersion: _captchaResetVersion,
-                onToken: _onCaptchaToken,
-                onError: _onCaptchaError,
-              ),
               if (_captchaToken != null)
                 Row(
                   children: [
@@ -182,32 +195,43 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       color: context.appPalette.success,
                       size: 18,
                     ),
-                    SizedBox(width: 8),
-                    Text('Verification complete'),
+                    const SizedBox(width: 8),
+                    const Text('Verification complete'),
                   ],
                 )
               else
                 Text(
-                  _captchaError ?? 'Complete the “I’m not a robot” check.',
+                  'Complete the security check before signing in.',
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: _captchaError == null
-                        ? theme.colorScheme.onSurfaceVariant
-                        : theme.colorScheme.error,
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
               if (_captchaError != null)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: () {
-                      setState(() {
-                        _captchaError = null;
-                        _captchaResetVersion++;
-                      });
-                    },
-                    child: const Text('Retry check'),
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    _captchaError!,
+                    style: TextStyle(color: theme.colorScheme.error),
                   ),
                 ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: OutlinedButton.icon(
+                  onPressed: _captchaToken == null ? _openSecurityCheck : null,
+                  icon: Icon(
+                    _captchaToken == null
+                        ? Icons.open_in_new
+                        : Icons.check_circle_outline,
+                  ),
+                  label: Text(
+                    _captchaToken != null
+                        ? 'Verified'
+                        : _captchaError != null
+                        ? 'Retry security check'
+                        : 'Open security check',
+                  ),
+                ),
+              ),
             ],
           );
 
@@ -226,7 +250,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!await _validateAndReveal(_formKey)) return;
     if (_captchaConfigLoading) {
       setState(() => _error = 'Please wait for the security check to load.');
       return;
@@ -239,6 +263,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
     if (_captchaEnabled && _captchaToken == null) {
       setState(() => _error = 'Please complete the security verification.');
+      await _openSecurityCheck();
       return;
     }
     setState(() => _error = null);
@@ -295,7 +320,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               controller: _email,
               keyboardType: TextInputType.emailAddress,
               autofillHints: const [AutofillHints.username],
-              decoration: const InputDecoration(labelText: 'Email'),
+              decoration: const InputDecoration(
+                labelText: 'Email',
+                hintText: 'example@gmail.com',
+              ),
               validator: _requiredValidator,
             ),
             const SizedBox(height: 14),
@@ -331,7 +359,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       onChanged: (value) =>
                           setState(() => _remember = value ?? false),
                     ),
-                    const Text('Keep me signed in'),
+                    const Flexible(child: Text('Keep me signed in')),
                   ],
                 ),
                 TextButton(
@@ -345,7 +373,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 320),
                 child: BusyButton(
-                  label: 'Sign in',
+                  label: 'Log in',
                   busy: auth.busy,
                   onPressed: _submit,
                 ),
@@ -380,8 +408,6 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   final _last = TextEditingController();
   final _birthdate = TextEditingController();
   final _bio = TextEditingController();
-  final _barangay = TextEditingController();
-  final _city = TextEditingController();
   final _phone = TextEditingController();
   final _answer1 = TextEditingController();
   final _answer2 = TextEditingController();
@@ -394,6 +420,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   bool _showConfirmPassword = false;
   String _gender = 'prefer_not_to_say';
   String _day = 'tue';
+  String? _barangay;
   String _question1 = 'childhood_street';
   String _question2 = 'first_pet';
   String _question3 = 'mother_maiden';
@@ -418,8 +445,6 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
       _last,
       _birthdate,
       _bio,
-      _barangay,
-      _city,
       _phone,
       _answer1,
       _answer2,
@@ -430,13 +455,13 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
     super.dispose();
   }
 
-  void _next() {
+  Future<void> _next() async {
     final form = switch (_step) {
       0 => _accountKey,
       1 => _aboutKey,
       _ => _recoveryKey,
     };
-    if (!form.currentState!.validate()) return;
+    if (!await _validateAndReveal(form)) return;
     if (_step == 0 && !_terms) {
       setState(() => _error = 'Please accept the terms to continue.');
       return;
@@ -480,8 +505,8 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
               'birthdate': _birthdate.text.trim(),
               'gender': _gender,
               'phone': _phone.text.trim(),
-              'barangay': _barangay.text.trim(),
-              'city': _city.text.trim(),
+              'barangay': _barangay,
+              'city': cabadbaranCity,
               'bio': _bio.text.trim(),
               'availability': [
                 {'day': _day, 'start': '18:00', 'end': '20:00'},
@@ -549,23 +574,55 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                 child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 960),
-                    child: Row(
-                      children: [
-                        const _BrandMark(),
-                        const Spacer(),
-                        const ThemeModeToggleButton(compact: true),
-                        const SizedBox(width: 8),
-                        _AuthBackButton(
-                          label: 'Back to home',
-                          onPressed: () => context.go('/'),
-                        ),
-                      ],
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final narrow = constraints.maxWidth < 420;
+                        if (narrow) {
+                          final brandWidth = (constraints.maxWidth - 104)
+                              .clamp(0.0, constraints.maxWidth)
+                              .toDouble();
+                          return Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: brandWidth,
+                                ),
+                                child: const _BrandMark(),
+                              ),
+                              const ThemeModeToggleButton(compact: true),
+                              IconButton(
+                                onPressed: () => context.go('/'),
+                                tooltip: 'Back to home',
+                                icon: const Icon(Icons.home_outlined),
+                              ),
+                            ],
+                          );
+                        }
+                        return Row(
+                          children: [
+                            const _BrandMark(),
+                            const Spacer(),
+                            const ThemeModeToggleButton(compact: true),
+                            const SizedBox(width: 8),
+                            _AuthBackButton(
+                              label: 'Back to home',
+                              onPressed: () => context.go('/'),
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   ),
                 ),
               ),
               Expanded(
                 child: SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.fromLTRB(20, 20, 20, 40),
                   child: Center(
                     child: ConstrainedBox(
@@ -751,34 +808,55 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                                   const SizedBox(height: 24),
                                   const Divider(),
                                   const SizedBox(height: 14),
-                                  Row(
-                                    children: [
-                                      if (_step > 0)
-                                        _AuthBackButton(
-                                          label: 'Back',
-                                          compact: true,
-                                          onPressed: _busy
-                                              ? null
-                                              : () => setState(() {
-                                                  _error = null;
-                                                  _stepDirection = -1;
-                                                  _step--;
-                                                }),
-                                        )
-                                      else
-                                        const SizedBox.shrink(),
-                                      const Spacer(),
-                                      SizedBox(
-                                        width: 190,
-                                        child: BusyButton(
-                                          label: _step == 2
-                                              ? 'Create account'
-                                              : 'Continue',
-                                          busy: _busy,
-                                          onPressed: _next,
-                                        ),
-                                      ),
-                                    ],
+                                  LayoutBuilder(
+                                    builder: (context, constraints) {
+                                      final backButton = _step > 0
+                                          ? _AuthBackButton(
+                                              label: 'Back',
+                                              compact: true,
+                                              onPressed: _busy
+                                                  ? null
+                                                  : () => setState(() {
+                                                      _error = null;
+                                                      _stepDirection = -1;
+                                                      _step--;
+                                                    }),
+                                            )
+                                          : const SizedBox.shrink();
+                                      final continueButton = BusyButton(
+                                        label: _step == 2
+                                            ? 'Create account'
+                                            : 'Continue',
+                                        busy: _busy,
+                                        onPressed: _next,
+                                      );
+                                      if (constraints.maxWidth < 420) {
+                                        return Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            if (_step > 0) ...[
+                                              Align(
+                                                alignment: Alignment.centerLeft,
+                                                child: backButton,
+                                              ),
+                                              const SizedBox(height: 10),
+                                            ],
+                                            continueButton,
+                                          ],
+                                        );
+                                      }
+                                      return Row(
+                                        children: [
+                                          backButton,
+                                          const Spacer(),
+                                          SizedBox(
+                                            width: 190,
+                                            child: continueButton,
+                                          ),
+                                        ],
+                                      );
+                                    },
                                   ),
                                 ],
                               ),
@@ -864,16 +942,16 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
               description: 'Find students',
               onTap: () => setState(() => _role = 'tutor'),
             );
-            if (constraints.maxWidth < 520) {
-              return Column(
-                children: [studentCard, const SizedBox(height: 10), tutorCard],
-              );
-            }
-            return Row(
+            final stacked = constraints.maxWidth < 320;
+            return Flex(
+              direction: stacked ? Axis.vertical : Axis.horizontal,
+              crossAxisAlignment: stacked
+                  ? CrossAxisAlignment.stretch
+                  : CrossAxisAlignment.center,
               children: [
-                Expanded(child: studentCard),
-                const SizedBox(width: 12),
-                Expanded(child: tutorCard),
+                if (stacked) studentCard else Expanded(child: studentCard),
+                SizedBox(height: stacked ? 10 : 0, width: stacked ? 0 : 12),
+                if (stacked) tutorCard else Expanded(child: tutorCard),
               ],
             );
           },
@@ -916,7 +994,10 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
         TextFormField(
           controller: _email,
           keyboardType: TextInputType.emailAddress,
-          decoration: const InputDecoration(labelText: 'Email'),
+          decoration: const InputDecoration(
+            labelText: 'Email',
+            hintText: 'example@gmail.com',
+          ),
           validator: _requiredValidator,
         ),
         const SizedBox(height: 12),
@@ -932,6 +1013,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                 icon: _PasswordVisibilityIcon(visible: _showPassword),
               ),
             ),
+            onChanged: (_) => setState(() {}),
             validator: (value) {
               if (value == null || value.length < 8) {
                 return 'Use at least 8 characters.';
@@ -963,11 +1045,8 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
           ),
         ]),
         Padding(
-          padding: EdgeInsets.only(top: 6),
-          child: Text(
-            'Use 8+ characters with at least one letter and one number.',
-            style: TextStyle(color: context.appPalette.muted, fontSize: 11),
-          ),
+          padding: const EdgeInsets.only(top: 8),
+          child: _PasswordStrengthMeter(password: _password.text),
         ),
         const SizedBox(height: 10),
         CheckboxListTile(
@@ -1001,6 +1080,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
           ),
           DropdownButtonFormField<String>(
             initialValue: _gender,
+            isExpanded: true,
             decoration: const InputDecoration(labelText: 'Gender (optional)'),
             items: const [
               DropdownMenuItem(value: 'female', child: Text('Female')),
@@ -1033,22 +1113,23 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
               : null,
         ),
         const SizedBox(height: 12),
-        _responsiveFields([
-          TextFormField(
-            controller: _barangay,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(labelText: 'Barangay'),
-            validator: _requiredValidator,
-          ),
-          TextFormField(
-            controller: _city,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(
-              labelText: 'City or municipality',
-            ),
-            validator: _requiredValidator,
-          ),
-        ]),
+        DropdownButtonFormField<String>(
+          initialValue: _barangay,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Barangay'),
+          items: [
+            for (final barangay in cabadbaranBarangays)
+              DropdownMenuItem(value: barangay, child: Text(barangay)),
+          ],
+          validator: (value) =>
+              value == null ? 'Choose a barangay in Cabadbaran City.' : null,
+          onChanged: (value) => setState(() => _barangay = value),
+        ),
+        const SizedBox(height: 10),
+        InputDecorator(
+          decoration: const InputDecoration(labelText: 'City / province'),
+          child: Text('$cabadbaranCity, $cabadbaranProvince'),
+        ),
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(
           initialValue: _day,
@@ -1085,6 +1166,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
             child: _RecoveryQuestionField(
               label: 'Question 1',
               value: _question1,
+              usedQuestions: {_question2, _question3},
               onChanged: (value) => setState(() => _question1 = value),
               answer: _answer1,
             ),
@@ -1098,6 +1180,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
             child: _RecoveryQuestionField(
               label: 'Question 2',
               value: _question2,
+              usedQuestions: {_question1, _question3},
               onChanged: (value) => setState(() => _question2 = value),
               answer: _answer2,
             ),
@@ -1111,6 +1194,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
             child: _RecoveryQuestionField(
               label: 'Question 3',
               value: _question3,
+              usedQuestions: {_question1, _question2},
               onChanged: (value) => setState(() => _question3 = value),
               answer: _answer3,
             ),
@@ -1249,7 +1333,7 @@ class _SignupRoleCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(16),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        height: 122,
+        constraints: const BoxConstraints(minHeight: 122),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: selected ? context.appPalette.card : context.appPalette.cream,
@@ -1279,7 +1363,7 @@ class _SignupRoleCard extends StatelessWidget {
               ),
               child: Icon(icon, size: 18, color: AppColors.orange),
             ),
-            const Spacer(),
+            const SizedBox(height: 12),
             Text(
               title,
               style: TextStyle(
@@ -1457,7 +1541,10 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
           TextField(
             controller: _email,
             keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(labelText: 'Email'),
+            decoration: const InputDecoration(
+              labelText: 'Email',
+              hintText: 'example@gmail.com',
+            ),
           ),
           const SizedBox(height: 16),
           BusyButton(label: 'Send reset link', busy: _busy, onPressed: _submit),
@@ -1590,7 +1677,8 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
     return _AuthLayout(
       title: 'Choose a new password',
       description: 'Enter your reset token and answer your recovery questions.',
-      child: ListView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
           if (_error != null) _InlineError(_error!),
           TextField(
@@ -1779,58 +1867,79 @@ class _AuthLayout extends StatelessWidget {
                     ),
                   ),
                   Expanded(
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: wide ? 920 : 560,
-                          maxHeight: constraints.maxHeight - 66,
-                        ),
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: wide ? 28 : 18,
-                            vertical: 12,
-                          ),
-                          child: Card(
-                            color: context.appPalette.card,
-                            clipBehavior: Clip.antiAlias,
-                            child: Padding(
-                              padding: EdgeInsets.all(wide ? 34 : 22),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  const _BrandMark(),
-                                  const SizedBox(height: 24),
-                                  Text(
-                                    title,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .headlineMedium
-                                        ?.copyWith(
-                                          fontFamily: 'InstrumentSerif',
-                                          fontSize: wide ? 42 : 34,
-                                          fontWeight: FontWeight.w400,
-                                          height: 1.02,
-                                        ),
+                    child: LayoutBuilder(
+                      builder: (context, scrollConstraints) {
+                        final horizontalPadding = wide ? 28.0 : 18.0;
+                        final minContentHeight =
+                            (scrollConstraints.maxHeight - 36)
+                                .clamp(0.0, double.infinity)
+                                .toDouble();
+                        return SingleChildScrollView(
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              horizontalPadding,
+                              12,
+                              horizontalPadding,
+                              24,
+                            ),
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minHeight: minContentHeight,
+                              ),
+                              child: Center(
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxWidth: wide ? 920 : 560,
                                   ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    description,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodySmall,
+                                  child: Card(
+                                    color: context.appPalette.card,
+                                    clipBehavior: Clip.antiAlias,
+                                    child: Padding(
+                                      padding: EdgeInsets.all(wide ? 34 : 22),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          const _BrandMark(),
+                                          const SizedBox(height: 24),
+                                          Text(
+                                            title,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .headlineMedium
+                                                ?.copyWith(
+                                                  fontFamily: 'InstrumentSerif',
+                                                  fontSize: wide ? 42 : 34,
+                                                  fontWeight: FontWeight.w400,
+                                                  height: 1.02,
+                                                ),
+                                          ),
+                                          const SizedBox(height: 8),
+                                          Text(
+                                            description,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodySmall,
+                                          ),
+                                          const SizedBox(height: 22),
+                                          child,
+                                          if (footer != null) ...[
+                                            const SizedBox(height: 14),
+                                            footer!,
+                                          ],
+                                        ],
+                                      ),
+                                    ),
                                   ),
-                                  const SizedBox(height: 22),
-                                  Expanded(child: child),
-                                  if (footer != null) ...[
-                                    const SizedBox(height: 14),
-                                    footer!,
-                                  ],
-                                ],
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     ),
                   ),
                 ],
@@ -1897,12 +2006,14 @@ class _RecoveryQuestionField extends StatelessWidget {
   const _RecoveryQuestionField({
     required this.label,
     required this.value,
+    required this.usedQuestions,
     required this.onChanged,
     required this.answer,
   });
 
   final String label;
   final String value;
+  final Set<String> usedQuestions;
   final ValueChanged<String> onChanged;
   final TextEditingController answer;
 
@@ -1913,15 +2024,22 @@ class _RecoveryQuestionField extends StatelessWidget {
       children: [
         DropdownButtonFormField<String>(
           initialValue: value,
+          isExpanded: true,
           decoration: InputDecoration(labelText: label),
           items: [
             for (final question in _questionBank)
               DropdownMenuItem(
                 value: question['key'],
+                enabled: !usedQuestions.contains(question['key']),
                 child: Text(
-                  question['text']!,
-                  maxLines: 2,
+                  usedQuestions.contains(question['key'])
+                      ? '${question['text']} (Already used)'
+                      : question['text']!,
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  style: usedQuestions.contains(question['key'])
+                      ? const TextStyle(decoration: TextDecoration.lineThrough)
+                      : null,
                 ),
               ),
           ],
@@ -1943,6 +2061,75 @@ class _RecoveryQuestionField extends StatelessWidget {
 
 String? _requiredValidator(String? value) =>
     value == null || value.trim().isEmpty ? 'This field is required.' : null;
+
+Future<bool> _validateAndReveal(GlobalKey<FormState> formKey) async {
+  final invalidFields = formKey.currentState!.validateGranularly();
+  if (invalidFields.isEmpty) return true;
+
+  await Scrollable.ensureVisible(
+    invalidFields.first.context,
+    duration: const Duration(milliseconds: 250),
+    alignment: 0.2,
+  );
+  return false;
+}
+
+class _PasswordStrengthMeter extends StatelessWidget {
+  const _PasswordStrengthMeter({required this.password});
+
+  final String password;
+
+  @override
+  Widget build(BuildContext context) {
+    final checks = [
+      password.length >= 8,
+      password.length >= 12,
+      RegExp(r'[a-z]').hasMatch(password),
+      RegExp(r'[A-Z]').hasMatch(password),
+      RegExp(r'\d').hasMatch(password),
+      RegExp(r'[^A-Za-z0-9]').hasMatch(password),
+    ];
+    final score = checks.where((passed) => passed).length;
+    final strength = switch (score) {
+      <= 1 => 'Weak',
+      <= 3 => 'Fair',
+      <= 4 => 'Good',
+      _ => 'Strong',
+    };
+    final suggestions = <String>[
+      if (password.length < 12) 'use 12+ characters',
+      if (!RegExp(r'[a-z]').hasMatch(password) ||
+          !RegExp(r'[A-Z]').hasMatch(password))
+        'mix uppercase and lowercase letters',
+      if (!RegExp(r'[^A-Za-z0-9]').hasMatch(password))
+        'add a special character',
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        LinearProgressIndicator(value: score / checks.length),
+        const SizedBox(height: 5),
+        Text(
+          'Required: 8+ characters with at least one letter and one number.',
+          style: TextStyle(color: context.appPalette.muted, fontSize: 11),
+        ),
+        Text(
+          password.isEmpty
+              ? 'Password strength: Not rated'
+              : 'Password strength: $strength',
+          style: TextStyle(color: context.appPalette.muted, fontSize: 11),
+        ),
+        Text(
+          suggestions.isEmpty
+              ? 'No optional suggestions; nice mix.'
+              : 'Optional suggestions: ${suggestions.join(', ')}.',
+          style: TextStyle(color: context.appPalette.muted, fontSize: 11),
+        ),
+      ],
+    );
+  }
+}
 
 String? _nameValidator(String? value, {bool isRequired = false}) {
   final name = value?.trim() ?? '';

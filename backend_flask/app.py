@@ -32,6 +32,7 @@ from werkzeug.local import LocalProxy
 
 import db
 import mailer
+from admin_routes import admin_bp, verification_bp
 from security import (
     SECURITY_QUESTION_COUNT,
     SECURITY_QUESTIONS,
@@ -128,7 +129,8 @@ PHOTO_TYPES = {
     "image/png": "png",
     "image/webp": "webp",
 }
-MAX_PHOTO_BYTES = 1 * 1024 * 1024
+MAX_PHOTO_BYTES = 10 * 1024 * 1024
+MAX_PHOTO_REQUEST_BYTES = MAX_PHOTO_BYTES + 1 * 1024 * 1024
 
 REQUIRED_FIELD_MESSAGES = {
     "bio": "Write a short bio (at least 10 characters).",
@@ -172,6 +174,28 @@ BARANGAY_CENTROIDS = {
     "tagongtong": (9.1600, 125.5200),
     "tubo-tubo": (9.0800, 125.5500),
 }
+CABADBARAN_CITY = "Cabadbaran City"
+
+
+def _is_cabadbaran_city(value):
+    city = re.sub(r"\s+", " ", str(value or "").strip()).casefold()
+    return city == CABADBARAN_CITY.casefold()
+
+
+def _canonical_cabadbaran_area(barangay, city):
+    if not _is_cabadbaran_city(city):
+        return None
+
+    name = re.sub(
+        r"^(?:brgy|barangay)\.?\s+",
+        "",
+        str(barangay or "").strip(),
+        flags=re.IGNORECASE,
+    )
+    name = re.sub(r"\s+", " ", name).casefold()
+    if name not in BARANGAY_CENTROIDS:
+        return None
+    return name.title(), CABADBARAN_CITY
 
 # The UI uses coarse three-hour windows for the mini availability grid.
 # Search itself compares the exact HH:MM slots stored in PostgreSQL.
@@ -216,14 +240,45 @@ def _env_bool(name, default=False):
     return value in ("1", "true", "yes", "on")
 
 
+def _configured_cors_origins():
+    origins = {
+        "http://localhost",
+        "http://127.0.0.1",
+        "http://localhost:8081",
+        "http://127.0.0.1:8081",
+    }
+    configured = os.getenv("CORS_ALLOWED_ORIGINS", "")
+    origins.update(
+        origin.strip().rstrip("/")
+        for origin in configured.split(",")
+        if origin.strip()
+    )
+    return frozenset(origins)
+
+
+def _uploads_directory():
+    configured = os.getenv("UPLOADS_DIR", "").strip()
+    if not configured:
+        return BASE_DIR / "uploads"
+    directory = Path(configured).expanduser()
+    if not directory.is_absolute():
+        directory = BASE_DIR / directory
+    return directory.resolve()
+
+
 app.config.update(
-    MAX_CONTENT_LENGTH=2 * 1024 * 1024,  # 2 MB (1 MB photo + form overhead)
+    MAX_CONTENT_LENGTH=2 * 1024 * 1024,
     JSON_SORT_KEYS=False,
 )
-CORS_ALLOWED_ORIGINS = frozenset({
-    "http://localhost",
-    "http://127.0.0.1",
-})
+verification_storage_dir = Path(
+    os.getenv("VERIFICATION_STORAGE_DIR", str(BASE_DIR / "private_verification"))
+)
+if not verification_storage_dir.is_absolute():
+    verification_storage_dir = BASE_DIR / verification_storage_dir
+app.config["VERIFICATION_STORAGE_DIR"] = str(verification_storage_dir.resolve())
+app.register_blueprint(admin_bp)
+app.register_blueprint(verification_bp)
+CORS_ALLOWED_ORIGINS = _configured_cors_origins()
 
 # Request-local identity only; it is populated by the bearer-token decorator.
 request_auth = LocalProxy(lambda: getattr(g, "auth_context", {}))
@@ -334,6 +389,7 @@ def public_user(user, profile_state=None):
         "lastName": user.get("last_name"),
         "email": user["email"],
         "emailVerified": user.get("email_verified_at") is not None,
+        "photoUrl": profile_state.get("photoUrl") if profile_state else None,
     }
     if profile_state is not None:
         payload["onboardingRequired"] = profile_state["onboardingRequired"]
@@ -869,6 +925,15 @@ def get_profile_payload(user_id):
 
 def get_onboarding_state(user_id):
     """Small state object used by auth responses and page redirects."""
+    user = fetch_user_by_id(user_id)
+    if user and user["role"] == "admin":
+        return {
+            "onboardingRequired": False,
+            "requiredComplete": True,
+            "onboardingCompleted": True,
+            "completeness": 100,
+            "photoUrl": None,
+        }
     profile = get_profile_payload(user_id)
     if not profile:
         return {
@@ -876,6 +941,7 @@ def get_onboarding_state(user_id):
             "requiredComplete": False,
             "onboardingCompleted": False,
             "completeness": 0,
+            "photoUrl": None,
         }
     return {
         "onboardingRequired": (
@@ -885,6 +951,7 @@ def get_onboarding_state(user_id):
         "requiredComplete": profile["requiredComplete"],
         "onboardingCompleted": profile["onboardingCompleted"],
         "completeness": profile["completeness"],
+        "photoUrl": profile.get("photoUrl"),
     }
 
 
@@ -2399,8 +2466,8 @@ def video_files(filename):
 
 @app.get("/uploads/<path:filename>")
 def uploaded_files(filename):
-    """Serve uploaded profile photos from the local uploads folder."""
-    return send_from_directory(str(BASE_DIR / "uploads"), filename)
+    """Serve uploaded profile photos from configured persistent storage."""
+    return send_from_directory(str(_uploads_directory()), filename)
 
 
 # ============================================================
@@ -2646,11 +2713,19 @@ def auth_register():
         data.get("barangay"), 80, "barangay", fields, "barangay"
     )
     if not barangay and "barangay" not in fields:
-        fields["barangay"] = "Enter your barangay."
+        fields["barangay"] = "Choose a barangay in Cabadbaran City."
 
     city = _text_value(data.get("city"), 80, "city", fields, "city")
     if not city and "city" not in fields:
-        fields["city"] = "Enter your city or municipality."
+        fields["city"] = "Choose Cabadbaran City."
+    elif city and not _is_cabadbaran_city(city):
+        fields["city"] = "Choose Cabadbaran City."
+    elif barangay and city:
+        canonical_area = _canonical_cabadbaran_area(barangay, city)
+        if canonical_area is None:
+            fields["barangay"] = "Choose a listed Cabadbaran City barangay."
+        else:
+            barangay, city = canonical_area
 
     availability = parse_availability(data.get("availability"), fields)
     if not availability and "availability" not in fields:
@@ -4168,8 +4243,16 @@ def update_my_profile():
             elif len(city) > 80:
                 fields["area"] = "Keep the city under 80 characters."
             else:
-                profile["area_barangay"] = barangay or None
-                profile["area_city"] = city or "Cabadbaran City"
+                canonical_area = _canonical_cabadbaran_area(barangay, city)
+                if canonical_area is None:
+                    fields["area"] = (
+                        "Choose a listed barangay in Cabadbaran City."
+                    )
+                else:
+                    (
+                        profile["area_barangay"],
+                        profile["area_city"],
+                    ) = canonical_area
 
     if "rateCentavos" in data:
         profile["rate_centavos"] = parse_money(
@@ -4434,6 +4517,7 @@ def update_my_profile():
 @login_required
 def upload_my_photo():
     """Store an optional profile photo in uploads/avatars."""
+    request.max_content_length = MAX_PHOTO_REQUEST_BYTES
     photo = request.files.get("photo")
     if not photo or not photo.filename:
         return validation_error({"photo": "Choose an image file."})
@@ -4444,13 +4528,13 @@ def upload_my_photo():
 
     data = photo.read(MAX_PHOTO_BYTES + 1)
     if not data or len(data) > MAX_PHOTO_BYTES:
-        return validation_error({"photo": "Keep the image under 1 MB."})
+        return validation_error({"photo": "Keep the image at or under 10 MB."})
     if not looks_like_image(data, mime):
         return validation_error({"photo": "That file is not a valid image."})
 
     extension = PHOTO_TYPES[mime]
     filename = f"{request_auth['user_id']}-{secrets.token_hex(6)}.{extension}"
-    avatar_dir = BASE_DIR / "uploads" / "avatars"
+    avatar_dir = _uploads_directory() / "avatars"
     avatar_dir.mkdir(parents=True, exist_ok=True)
     avatar_path = avatar_dir / filename
     photo_url = f"/uploads/avatars/{filename}"

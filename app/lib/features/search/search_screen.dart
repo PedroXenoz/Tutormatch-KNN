@@ -510,28 +510,35 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  _Avatar(photoUrl: photo, name: name),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name,
-                          style: Theme.of(context).textTheme.titleLarge,
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final identity = Row(
+                    children: [
+                      _Avatar(photoUrl: photo, name: name),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              name,
+                              style: Theme.of(context).textTheme.titleLarge,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              profile['headline']?.toString() ?? role,
+                              style: Theme.of(context).textTheme.bodySmall,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
                         ),
-                        Text(
-                          profile['headline']?.toString() ?? role,
-                          style: Theme.of(context).textTheme.bodySmall,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                  Column(
+                      ),
+                    ],
+                  );
+                  final scoreBadge = Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       Text(
                         '$score%',
@@ -543,8 +550,27 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                       ),
                       Text(bands, style: Theme.of(context).textTheme.bodySmall),
                     ],
-                  ),
-                ],
+                  );
+                  if (constraints.maxWidth < 380) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        identity,
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: scoreBadge,
+                        ),
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: identity),
+                      const SizedBox(width: 8),
+                      scoreBadge,
+                    ],
+                  );
+                },
               ),
               if (subjects.isNotEmpty) ...[
                 const SizedBox(height: 12),
@@ -562,23 +588,49 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 ),
               ],
               const SizedBox(height: 8),
-              Row(
-                children: [
-                  const Icon(Icons.location_on_outlined, size: 17),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Text(
-                      _barangay(profile),
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ),
-                  const Icon(Icons.schedule, size: 16),
-                  const SizedBox(width: 4),
-                  Text(
-                    '${_listLength(overlap)} shared',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final location = Row(
+                    children: [
+                      const Icon(Icons.location_on_outlined, size: 17),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          _barangay(profile),
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    ],
+                  );
+                  final availability = Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.schedule, size: 16),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${_listLength(overlap)} shared',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  );
+                  if (constraints.maxWidth < 380) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        location,
+                        const SizedBox(height: 4),
+                        availability,
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: location),
+                      const SizedBox(width: 8),
+                      availability,
+                    ],
+                  );
+                },
               ),
               if (reasons.isNotEmpty) ...[
                 const SizedBox(height: 10),

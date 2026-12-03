@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/auth/auth_screens.dart';
 import '../../features/auth/landing_screen.dart';
+import '../../features/admin/admin_routes.dart';
+import '../../features/admin/data/admin_repository.dart';
 import '../../features/home/app_shell.dart';
 import '../../features/messages/conversations_screen.dart';
 import '../../features/notifications/notifications_screen.dart';
@@ -23,6 +25,8 @@ final routerRefreshProvider = Provider<_RouterRefresh>((ref) {
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   final refresh = ref.watch(routerRefreshProvider);
+  AdminModule.configure(apiClient: ref.read(apiClientProvider));
+  ref.onDispose(AdminModule.reset);
   final router = GoRouter(
     initialLocation: '/',
     refreshListenable: refresh,
@@ -30,6 +34,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       final auth = ref.read(authControllerProvider);
       final location = routeState.matchedLocation;
       final isAppRoute = location.startsWith('/app');
+      final isAdminRoute = location.startsWith('/admin');
+      final isAdmin = auth.user?.role == 'admin';
       final isAuthRoute = {
         '/',
         '/login',
@@ -45,20 +51,27 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       }
       if (location == '/splash') {
         if (!auth.isAuthenticated) return '/';
-        return auth.onboardingRequired ? '/onboarding' : '/app';
+        return auth.onboardingRequired && !isAdmin
+            ? '/onboarding'
+            : isAdmin
+            ? '/admin'
+            : '/app';
       }
+      if (isAdminRoute && !auth.isAuthenticated) return '/login';
+      if (isAdminRoute && !isAdmin) return '/app';
       if (!auth.isAuthenticated && (isAppRoute || location == '/onboarding')) {
         return '/login';
       }
       if (auth.isAuthenticated &&
+          !isAdmin &&
           auth.onboardingRequired &&
           location != '/onboarding') {
         return '/onboarding';
       }
       if (auth.isAuthenticated &&
-          !auth.onboardingRequired &&
+          (!auth.onboardingRequired || isAdmin) &&
           (isAuthRoute || location == '/onboarding')) {
-        return '/app';
+        return isAdmin ? '/admin' : '/app';
       }
       return null;
     },
@@ -112,44 +125,81 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         routes: [
           GoRoute(
             path: '/app/search',
-            builder: (context, state) => const SearchScreen(),
+            pageBuilder: (context, state) => mobileFeatureTransitionPage(
+              context: context,
+              state: state,
+              child: const SearchScreen(),
+            ),
           ),
           GoRoute(
             path: '/app/requests',
-            builder: (context, state) => const RequestsScreen(),
+            pageBuilder: (context, state) => mobileFeatureTransitionPage(
+              context: context,
+              state: state,
+              child: const RequestsScreen(),
+            ),
           ),
           GoRoute(
             path: '/app/chats',
-            builder: (context, state) => const ConversationsScreen(),
+            pageBuilder: (context, state) => mobileFeatureTransitionPage(
+              context: context,
+              state: state,
+              child: const ConversationsScreen(),
+            ),
           ),
           GoRoute(
             path: '/app/chats/:id',
-            builder: (context, state) =>
-                ChatScreen(conversationId: state.pathParameters['id']!),
+            pageBuilder: (context, state) => mobileFeatureTransitionPage(
+              context: context,
+              state: state,
+              child: ChatScreen(conversationId: state.pathParameters['id']!),
+            ),
           ),
           GoRoute(
             path: '/app/notifications',
-            builder: (context, state) => const NotificationsScreen(),
+            pageBuilder: (context, state) => mobileFeatureTransitionPage(
+              context: context,
+              state: state,
+              child: const NotificationsScreen(),
+            ),
           ),
           GoRoute(
             path: '/app/profile',
-            builder: (context, state) => const MyProfileScreen(),
+            pageBuilder: (context, state) => mobileFeatureTransitionPage(
+              context: context,
+              state: state,
+              child: const MyProfileScreen(),
+            ),
           ),
           GoRoute(
             path: '/app/profile/edit',
-            builder: (context, state) => const ProfileEditorScreen(),
+            pageBuilder: (context, state) => mobileFeatureTransitionPage(
+              context: context,
+              state: state,
+              child: const ProfileEditorScreen(),
+            ),
           ),
           GoRoute(
             path: '/app/profile/:id',
-            builder: (context, state) =>
-                PublicProfileScreen(profileId: state.pathParameters['id']!),
+            pageBuilder: (context, state) => mobileFeatureTransitionPage(
+              context: context,
+              state: state,
+              child: PublicProfileScreen(
+                profileId: state.pathParameters['id']!,
+              ),
+            ),
           ),
           GoRoute(
             path: '/app/blocked',
-            builder: (context, state) => const BlockedUsersScreen(),
+            pageBuilder: (context, state) => mobileFeatureTransitionPage(
+              context: context,
+              state: state,
+              child: const BlockedUsersScreen(),
+            ),
           ),
         ],
       ),
+      ...adminRoutes(),
     ],
   );
   ref.onDispose(router.dispose);
@@ -177,6 +227,43 @@ CustomTransitionPage<void> _authTransitionPage({
         child: SlideTransition(
           position: Tween<Offset>(
             begin: const Offset(0.025, 0),
+            end: Offset.zero,
+          ).animate(transition),
+          child: child,
+        ),
+      );
+    },
+  );
+}
+
+CustomTransitionPage<void> mobileFeatureTransitionPage({
+  required BuildContext context,
+  required GoRouterState state,
+  required Widget child,
+}) {
+  final reduceMotion = MediaQuery.disableAnimationsOf(context);
+  final phoneLayout = MediaQuery.sizeOf(context).width < 620;
+  final duration = phoneLayout && !reduceMotion
+      ? const Duration(milliseconds: 220)
+      : Duration.zero;
+
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    child: child,
+    transitionDuration: duration,
+    reverseTransitionDuration: duration,
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      final transition = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return FadeTransition(
+        key: const ValueKey('mobile-feature-page-transition'),
+        opacity: transition,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0, 0.015),
             end: Offset.zero,
           ).animate(transition),
           child: child,

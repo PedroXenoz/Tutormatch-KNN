@@ -7,6 +7,13 @@ import 'package:web/web.dart' as web;
 
 int _nextViewId = 0;
 
+/// The reCAPTCHA checkbox is 304px wide, and its image challenge opens in a
+/// fixed overlay inside the same iframe. Keep the widget short until the quiz
+/// opens so the page does not show a large empty white block.
+const double _captchaWidth = 304;
+const double _captchaCollapsedHeight = 100;
+const double _captchaExpandedHeight = 600;
+
 class RecaptchaChallenge extends StatefulWidget {
   const RecaptchaChallenge({
     required this.siteKey,
@@ -29,6 +36,7 @@ class _RecaptchaChallengeState extends State<RecaptchaChallenge> {
   late final String _viewType;
   late final web.HTMLIFrameElement _frame;
   late final JSFunction _messageListener;
+  bool _expanded = false;
 
   @override
   void initState() {
@@ -40,9 +48,9 @@ class _RecaptchaChallengeState extends State<RecaptchaChallenge> {
     _frame = web.HTMLIFrameElement()
       ..src = recaptchaUri.toString()
       ..style.border = '0'
-      ..style.width = '304px'
-      ..style.height = '100px'
-      ..style.overflow = 'hidden';
+      ..style.width = '${_captchaWidth.toInt()}px'
+      ..style.height = '${_captchaCollapsedHeight.toInt()}px'
+      ..style.overflow = 'visible';
     _messageListener = ((web.Event event) => _handleMessage(
       event as web.MessageEvent,
     )).toJS;
@@ -84,6 +92,14 @@ class _RecaptchaChallengeState extends State<RecaptchaChallenge> {
       case 'expired':
         widget.onToken(null);
         return;
+      case 'resize':
+        final expanded = decoded['value'] == 'expanded';
+        if (expanded != _expanded) {
+          _frame.style.height =
+              '${(expanded ? _captchaExpandedHeight : _captchaCollapsedHeight).toInt()}px';
+          setState(() => _expanded = expanded);
+        }
+        return;
       case 'error':
         final message = decoded['value'];
         widget.onError(
@@ -115,8 +131,8 @@ class _RecaptchaChallengeState extends State<RecaptchaChallenge> {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: 304,
-    height: 100,
+    width: _captchaWidth,
+    height: _expanded ? _captchaExpandedHeight : _captchaCollapsedHeight,
     child: HtmlElementView(viewType: _viewType),
   );
 }

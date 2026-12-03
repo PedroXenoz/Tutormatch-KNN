@@ -18,7 +18,7 @@ def client():
 def make_user():
     emails = []
 
-    def create(*, verified=True):
+    def create(*, verified=True, role="student"):
         email = f"phase2-{uuid.uuid4().hex}@example.test"
         verified_at = now_utc() if verified else None
         user_id = db.execute(
@@ -30,7 +30,7 @@ def make_user():
             RETURNING id
             """,
             (
-                "student",
+                role,
                 "Phase Two",
                 "Phase",
                 "Two",
@@ -93,6 +93,42 @@ def test_login_issues_bearer_tokens_and_me_requires_access_token(
     unauthorized = client.get("/api/auth/me")
     assert unauthorized.status_code == 401
     assert client.get("/api/csrf").status_code == 404
+
+
+def test_admin_auth_does_not_require_profile_onboarding(
+    client,
+    make_user,
+):
+    user = make_user(role="admin")
+
+    login = _login(client, user["email"])
+
+    assert login.status_code == 200
+    body = login.get_json()
+    assert body["onboardingRequired"] is False
+    assert body["user"]["onboardingRequired"] is False
+
+    me = client.get(
+        "/api/auth/me",
+        headers={"Authorization": f"Bearer {body['accessToken']}"},
+    )
+    assert me.status_code == 200
+    assert me.get_json()["onboardingRequired"] is False
+
+
+def test_admin_api_rejects_non_admin_and_anonymous_requests(client, make_user):
+    user = make_user()
+    tokens = _login(client, user["email"]).get_json()
+    admin_url = "/api/admin/overview"
+
+    anonymous = client.get(admin_url)
+    forbidden = client.get(
+        admin_url,
+        headers={"Authorization": f"Bearer {tokens['accessToken']}"},
+    )
+
+    assert anonymous.status_code == 401
+    assert forbidden.status_code == 403
 
 
 def test_refresh_rotates_tokens_and_reuse_revokes_the_family(
@@ -202,6 +238,16 @@ def test_signup_otp_verification_and_login_flow(client, monkeypatch):
     }
 
     try:
+        unsupported_location = client.post(
+            "/api/auth/register",
+            json={**body, "city": "Butuan City"},
+            environ_overrides={"REMOTE_ADDR": _client_ip()},
+        )
+        assert unsupported_location.status_code == 400
+        assert unsupported_location.get_json()["error"]["fields"]["city"] == (
+            "Choose Cabadbaran City."
+        )
+
         registered = client.post(
             "/api/auth/register",
             json=body,
