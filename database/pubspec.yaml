@@ -1,0 +1,15 @@
+name: tutormatch_database
+description: PostgreSQL schema migrations and migration runner for TutorMatch.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  crypto: ^3.0.8
+  dotenv: ^4.2.0
+  postgres: ^3.7.0
+
+dev_dependencies:
+  test: ^1.0.0

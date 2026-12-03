@@ -2,10 +2,20 @@
 .env.*
 !.env.example
 backend/uploads/
+backend/private_verification/
 outbox.log
 build/
 .dart_tool/
 .flutter-plugins
 .flutter-plugins-dependencies
 .packages
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+env/
+coverage/
 reference/
+# Old local Flutter workspace; tracked source now lives under frontend/.
+/app/

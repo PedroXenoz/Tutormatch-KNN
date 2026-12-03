@@ -1,16 +1,25 @@
-# See https://www.dartlang.org/guides/libraries/private-files
+# Secrets and local configuration
+.env
 
-# Files and directories created by the Operating System
+# Local email preview
+outbox.log
+
+# Uploaded profile photos
+uploads/*
+!uploads/.gitkeep
+!uploads/avatars/
+uploads/avatars/*
+!uploads/avatars/.gitkeep
+private_verification/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Editors / OS
+.vscode/
 .DS_Store
-
-# Files and directories created by pub
-.dart_tool/
-.packages
-pubspec.lock
-
-# Files and directories created by dart_frog
-build/
-.dart_frog
-
-# Test related files
-coverage/
+Thumbs.db
