@@ -1,23 +1,26 @@
 # ============================================================
 # mailer.py — email helpers
 #
-# Real delivery uses Gmail SMTP through Python's built-in
-# smtplib: smtp.gmail.com, port 587, STARTTLS.
+# Delivery modes (when MAIL_DEV_MODE=false):
+#   1. Brevo HTTPS API (set BREVO_API_KEY + MAIL_FROM_EMAIL or MAIL_USERNAME)
+#   2. Resend HTTPS API (set RESEND_API_KEY + MAIL_FROM_EMAIL)
+#   3. Gmail SMTP fallback (smtp.gmail.com, port 587, STARTTLS)
 #
-# In .env set:
-#   MAIL_DEV_MODE=false
-#   MAIL_USERNAME=your.address@gmail.com
-#   MAIL_PASSWORD=your-16-character-google-app-password
+# Use Brevo or Resend on hosting tiers that block outbound SMTP
+# ports (such as Render free web services).
 #
 # MAIL_DEV_MODE=true is the safe demo mode: nothing is sent,
 # the message is printed and appended to outbox.log.
-# If the credentials are missing or SMTP fails, mailer.py
+# If the credentials are missing or delivery fails, mailer.py
 # also falls back to outbox.log so auth never crashes.
 # ============================================================
 
+import json
 import os
 import smtplib
 import ssl
+import urllib.error
+import urllib.request
 from datetime import datetime
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
@@ -143,15 +146,117 @@ def _send_via_smtp(subject, recipient, body, html_body=None):
         smtp.send_message(message)
 
 
+def _sender_identity(default_email=""):
+    """Resolve the sender name and email address from environment variables."""
+    sender_name = (os.getenv("MAIL_SENDER_NAME") or "TutorMatch").strip()
+    sender_email = (
+        os.getenv("MAIL_FROM_EMAIL")
+        or os.getenv("MAIL_USERNAME")
+        or default_email
+    ).strip()
+    return sender_name, sender_email
+
+
+def _post_json(url, headers, payload):
+    """POST a JSON payload over HTTPS and surface HTTP error bodies clearly."""
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        method="POST",
+        headers={
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "User-Agent": "TutorMatch/1.0",
+            **headers,
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as response:
+            response.read()
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", "replace").strip()
+        raise RuntimeError(
+            f"HTTP {exc.code} from {url}: {detail or exc.reason}"
+        ) from exc
+
+
+def _send_via_brevo(api_key, subject, recipient, body, html_body=None):
+    """Send one message through Brevo's HTTPS transactional email API."""
+    sender_name, sender_email = _sender_identity()
+    if not sender_email:
+        raise RuntimeError(
+            "MAIL_FROM_EMAIL (or MAIL_USERNAME) is empty for Brevo delivery."
+        )
+    payload = {
+        "sender": {"name": sender_name, "email": sender_email},
+        "to": [{"email": recipient}],
+        "subject": subject,
+        "textContent": body,
+    }
+    if html_body:
+        payload["htmlContent"] = html_body
+    _post_json(
+        "https://api.brevo.com/v3/smtp/email",
+        {"api-key": api_key},
+        payload,
+    )
+
+
+def _send_via_resend(api_key, subject, recipient, body, html_body=None):
+    """Send one message through Resend's HTTPS email API."""
+    sender_name, sender_email = _sender_identity(
+        default_email="onboarding@resend.dev"
+    )
+    payload = {
+        "from": formataddr((sender_name, sender_email)),
+        "to": [recipient],
+        "subject": subject,
+        "text": body,
+    }
+    if html_body:
+        payload["html"] = html_body
+    _post_json(
+        "https://api.resend.com/emails",
+        {"Authorization": f"Bearer {api_key}"},
+        payload,
+    )
+
+
+def _transport_label():
+    """Return the active delivery transport label for diagnostics."""
+    if (os.getenv("BREVO_API_KEY") or "").strip():
+        return "Brevo HTTPS API"
+    if (os.getenv("RESEND_API_KEY") or "").strip():
+        return "Resend HTTPS API"
+    settings = _smtp_settings()
+    return f"{settings['server']}:{settings['port']}"
+
+
+def _send_live_email(subject, recipient, body, html_body=None):
+    """Send via configured HTTPS API provider, falling back to SMTP."""
+    brevo_key = (os.getenv("BREVO_API_KEY") or "").strip()
+    if brevo_key:
+        _send_via_brevo(brevo_key, subject, recipient, body, html_body)
+        return
+
+    resend_key = (os.getenv("RESEND_API_KEY") or "").strip()
+    if resend_key:
+        _send_via_resend(resend_key, subject, recipient, body, html_body)
+        return
+
+    _send_via_smtp(subject, recipient, body, html_body)
+
+
 def send_email(subject, recipient, body, html_body=None):
     """
     Send one email.
     Returns True on success, False on failure. A mail failure must
     never crash login or registration.
 
-    Real sending uses Gmail SMTP. If dev mode is on, the credentials
-    are missing, or SMTP fails, the same message is written to
-    outbox.log so the demo can continue.
+    When MAIL_DEV_MODE=false, uses BREVO_API_KEY, RESEND_API_KEY, or
+    Gmail SMTP. If dev mode is on, credentials are missing, or sending
+    fails, the same message is written to outbox.log so auth continues.
     """
     if _env_bool("MAIL_DEV_MODE", True):
         try:
@@ -162,16 +267,14 @@ def send_email(subject, recipient, body, html_body=None):
         return True
 
     try:
-        _send_via_smtp(subject, recipient, body, html_body)
+        _send_live_email(subject, recipient, body, html_body)
         return True
     except Exception as exc:
-        # Do not leak SMTP details to the browser, but make the
+        # Do not leak provider details to the browser, but make the
         # terminal reason obvious for the developer.
         current_app.logger.error("Email send failed: %s", exc)
-        settings = _smtp_settings()
         print(
-            f"[mailer] Email to {recipient} failed via "
-            f"{settings['server']}:{settings['port']}: {exc}",
+            f"[mailer] Email to {recipient} failed via {_transport_label()}: {exc}",
             flush=True,
         )
         print("[mailer] Falling back to outbox.log.", flush=True)
