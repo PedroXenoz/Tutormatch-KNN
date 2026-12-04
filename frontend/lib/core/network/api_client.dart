@@ -55,20 +55,25 @@ class ApiFailure implements Exception {
 }
 
 class ApiClient {
+  static const _requestTimeout = Duration(seconds: 60);
+
+  static BaseOptions _baseOptions(
+    String baseUrl, {
+    bool includeJsonAccept = true,
+  }) => BaseOptions(
+    baseUrl: baseUrl,
+    connectTimeout: _requestTimeout,
+    receiveTimeout: _requestTimeout,
+    sendTimeout: _requestTimeout,
+    headers: includeJsonAccept ? const {'Accept': 'application/json'} : null,
+  );
+
   ApiClient({
     required this.tokens,
     required this.onSessionExpired,
     String baseUrl = apiBaseUrl,
   }) : _baseUrl = baseUrl {
-    _dio = Dio(
-      BaseOptions(
-        baseUrl: baseUrl,
-        connectTimeout: const Duration(seconds: 12),
-        receiveTimeout: const Duration(seconds: 20),
-        sendTimeout: const Duration(seconds: 20),
-        headers: const {'Accept': 'application/json'},
-      ),
-    );
+    _dio = Dio(_baseOptions(baseUrl));
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: _addAccessToken,
@@ -102,15 +107,7 @@ class ApiClient {
   );
 
   Future<void> logout(String? refreshToken) async {
-    final client = Dio(
-      BaseOptions(
-        baseUrl: _baseUrl,
-        connectTimeout: const Duration(seconds: 12),
-        receiveTimeout: const Duration(seconds: 20),
-        sendTimeout: const Duration(seconds: 20),
-        headers: const {'Accept': 'application/json'},
-      ),
-    );
+    final client = Dio(_baseOptions(_baseUrl));
     try {
       await client.post<dynamic>(
         '/api/auth/logout',
@@ -268,11 +265,7 @@ class ApiClient {
       throw StateError('No refresh token is available.');
     }
     final response = await Dio(
-      BaseOptions(
-        baseUrl: _baseUrl,
-        connectTimeout: const Duration(seconds: 12),
-        receiveTimeout: const Duration(seconds: 20),
-      ),
+      _baseOptions(_baseUrl, includeJsonAccept: false),
     ).post<dynamic>('/api/auth/refresh', data: {'refreshToken': refreshToken});
     final body = _asMap(response.data);
     final access = body['accessToken']?.toString() ?? '';
