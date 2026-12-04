@@ -23,7 +23,7 @@ services:
       - key: APP_BASE_URL
         sync: false
       - key: MAIL_DEV_MODE
-        value: "true"
+        value: "false"
       - key: MAIL_SERVER
         value: smtp.gmail.com
       - key: MAIL_PORT
