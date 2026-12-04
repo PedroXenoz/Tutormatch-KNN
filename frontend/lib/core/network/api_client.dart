@@ -129,9 +129,9 @@ class ApiClient {
   Future<Map<String, dynamic>> put(String path, {Object? data}) =>
       _mapRequest(() => _dio.put<dynamic>(path, data: data));
 
-  Future<void> delete(String path) async {
+  Future<void> delete(String path, {Object? data}) async {
     try {
-      await _dio.delete<dynamic>(path);
+      await _dio.delete<dynamic>(path, data: data);
     } on DioException catch (error) {
       throw ApiFailure.fromDio(error);
     }

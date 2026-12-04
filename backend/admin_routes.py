@@ -548,6 +548,102 @@ def set_user_status(user_id):
     return jsonify({"ok": True, "status": status})
 
 
+@admin_bp.delete("/users/<int:user_id>")
+@admin_required
+def delete_user(user_id):
+    data = _json_object()
+    if data is None:
+        return _error("VALIDATION_ERROR", "A JSON request body is required.", 400)
+    reason = data.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        return _error("VALIDATION_ERROR", "A reason is required.", 400)
+    reason = reason.strip()
+    if len(reason) > _MAX_REASON_LENGTH:
+        return _error("VALIDATION_ERROR", "The reason is too long.", 400)
+    if user_id == _admin_id():
+        return _error("FORBIDDEN", "You cannot delete your own account.", 403)
+
+    evidence_keys = []
+    with db.transaction() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT role
+                FROM users
+                WHERE id = %s
+                FOR UPDATE
+                """,
+                (user_id,),
+            )
+            user = cursor.fetchone()
+            if not user:
+                return _error("NOT_FOUND", "Account not found.", 404)
+            if user["role"] == "admin":
+                return _error(
+                    "FORBIDDEN",
+                    "Admin accounts cannot be deleted here.",
+                    403,
+                )
+
+            cursor.execute(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM verification_requests WHERE tutor_id = %s
+                ) AS has_verification_history
+                """,
+                (user_id,),
+            )
+            if cursor.fetchone()["has_verification_history"]:
+                return _error(
+                    "CONFLICT",
+                    "Accounts with tutor verification history cannot be deleted here.",
+                    409,
+                )
+
+            cursor.execute(
+                """
+                SELECT e.evidence_key
+                FROM report_evidence e
+                JOIN reports r ON r.id = e.report_id
+                WHERE r.reporter_id = %s OR r.reported_user_id = %s
+                """,
+                (user_id, user_id),
+            )
+            evidence_keys = [row["evidence_key"] for row in cursor.fetchall()]
+
+            _audit(cursor, "user.delete", "user", user_id, reason)
+            cursor.execute("DELETE FROM users WHERE id = %s", (user_id,))
+
+    storage_dir = Path(current_app.config["REPORT_STORAGE_DIR"])
+    for evidence_key in evidence_keys:
+        if not re.fullmatch(r"[0-9a-f]{32}\.(?:jpg|png|webp)", evidence_key):
+            current_app.logger.error(
+                "Skipped deleting report evidence with invalid key for deleted user %s",
+                user_id,
+            )
+            return _error(
+                "CLEANUP_FAILED",
+                "The account was deleted, but related evidence cleanup failed.",
+                500,
+            )
+        evidence_path = storage_dir / evidence_key
+        try:
+            if evidence_path.is_file():
+                evidence_path.unlink()
+        except OSError:
+            current_app.logger.exception(
+                "Failed to remove report evidence for deleted user %s",
+                user_id,
+            )
+            return _error(
+                "CLEANUP_FAILED",
+                "The account was deleted, but related evidence cleanup failed.",
+                500,
+            )
+
+    return jsonify({"ok": True})
+
+
 @admin_bp.get("/audit")
 @admin_required
 def audit_log():

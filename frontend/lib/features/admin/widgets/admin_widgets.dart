@@ -102,6 +102,72 @@ Future<String?> askReason(BuildContext context,
   );
 }
 
+Future<String?> askDeleteReason(
+  BuildContext context, {
+  required String name,
+  required String email,
+}) async {
+  final reasonController = TextEditingController();
+  final confirmationController = TextEditingController();
+  final reason = await showDialog<String>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setState) => AlertDialog(
+        title: const Text('Permanently delete account?'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Delete $name ($email) and its linked profile, requests, '
+                'conversations, messages, reports, and account data? '
+                'This cannot be undone.',
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: reasonController,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Reason (required)',
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+              TextField(
+                controller: confirmationController,
+                decoration: const InputDecoration(
+                  labelText: 'Type DELETE to confirm',
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+            ),
+            onPressed:
+                reasonController.text.trim().isEmpty ||
+                    confirmationController.text.trim() != 'DELETE'
+                ? null
+                : () => Navigator.pop(ctx, reasonController.text.trim()),
+            child: const Text('Delete permanently'),
+          ),
+        ],
+      ),
+    ),
+  );
+  reasonController.dispose();
+  confirmationController.dispose();
+  return reason;
+}
+
 /// Runs an admin action, shows success/error, then refreshes. Never throws.
 Future<void> runAction(BuildContext context, Future<void> Function() action,
     {required String ok, required VoidCallback reload}) async {

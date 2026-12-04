@@ -510,31 +510,59 @@ class _AccountsPageState extends State<AccountsPage> {
                       StatusChip(u.status, tone: toneFor(u.status)),
                       const SizedBox(width: 12),
                       if (u.role != 'admin')
-                        TextButton(
-                          onPressed: () async {
-                            final suspend = !u.isSuspended;
-                            final r = await askReason(
-                              context,
-                              title: suspend
-                                  ? 'Suspend ${u.name}?'
-                                  : 'Restore ${u.name}?',
-                              confirmLabel: suspend ? 'Suspend' : 'Restore',
-                            );
-                            if (r == null || !context.mounted) return;
-                            await runAction(
-                              context,
-                              () => _repo.setUserStatus(
-                                u.id,
-                                suspend: suspend,
-                                reason: r,
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            TextButton(
+                              onPressed: () async {
+                                final suspend = !u.isSuspended;
+                                final r = await askReason(
+                                  context,
+                                  title: suspend
+                                      ? 'Suspend ${u.name}?'
+                                      : 'Restore ${u.name}?',
+                                  confirmLabel: suspend ? 'Suspend' : 'Restore',
+                                );
+                                if (r == null || !context.mounted) return;
+                                await runAction(
+                                  context,
+                                  () => _repo.setUserStatus(
+                                    u.id,
+                                    suspend: suspend,
+                                    reason: r,
+                                  ),
+                                  ok: suspend
+                                      ? 'Account suspended'
+                                      : 'Account restored',
+                                  reload: reload,
+                                );
+                              },
+                              child: Text(
+                                u.isSuspended ? 'Restore' : 'Suspend',
                               ),
-                              ok: suspend
-                                  ? 'Account suspended'
-                                  : 'Account restored',
-                              reload: reload,
-                            );
-                          },
-                          child: Text(u.isSuspended ? 'Restore' : 'Suspend'),
+                            ),
+                            IconButton(
+                              tooltip: 'Delete account permanently',
+                              onPressed: () async {
+                                final reason = await askDeleteReason(
+                                  context,
+                                  name: u.name,
+                                  email: u.email,
+                                );
+                                if (reason == null || !context.mounted) return;
+                                await runAction(
+                                  context,
+                                  () => _repo.deleteUser(u.id, reason: reason),
+                                  ok: 'Account permanently deleted',
+                                  reload: reload,
+                                );
+                              },
+                              icon: Icon(
+                                Icons.delete_outline,
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                            ),
+                          ],
                         ),
                     ],
                   ),

@@ -501,6 +501,82 @@ def test_report_photos_are_private_and_visible_to_admin(
     downloaded = client.get(private_path, headers=admin_headers)
     assert downloaded.status_code == 200
     assert downloaded.data == photo
+    downloaded.close()
+
+    assert len(list(tmp_path.iterdir())) == 1
+    deleted = client.delete(
+        f"/api/admin/users/{tutor['id']}",
+        headers=admin_headers,
+        json={"reason": "Confirmed removal of the test account."},
+    )
+    assert deleted.status_code == 200
+    assert list(tmp_path.iterdir()) == []
+    db.execute(
+        "DELETE FROM admin_audit_log WHERE admin_id = %s",
+        (admin["id"],),
+    )
+
+
+def test_admin_can_delete_user_and_cascades_profile_data(
+    client,
+    phase4_accounts,
+):
+    student = phase4_accounts["create"]("student")
+    admin = phase4_accounts["create"]("admin")
+    admin_headers = _login(client, admin)
+
+    response = client.delete(
+        f"/api/admin/users/{student['id']}",
+        headers=admin_headers,
+        json={"reason": "Duplicate account confirmed by account owner."},
+    )
+
+    assert response.status_code == 200
+    assert response.get_json() == {"ok": True}
+    assert db.query_one(
+        "SELECT id FROM users WHERE id = %s",
+        (student["id"],),
+    ) is None
+    assert db.query_one(
+        "SELECT id FROM profiles WHERE user_id = %s",
+        (student["id"],),
+    ) is None
+    audit = db.query_one(
+        """
+        SELECT action, target_id, reason
+        FROM admin_audit_log
+        WHERE action = 'user.delete' AND target_id = %s
+        ORDER BY id DESC LIMIT 1
+        """,
+        (str(student["id"]),),
+    )
+    assert audit == {
+        "action": "user.delete",
+        "target_id": str(student["id"]),
+        "reason": "Duplicate account confirmed by account owner.",
+    }
+    db.execute(
+        "DELETE FROM admin_audit_log WHERE admin_id = %s",
+        (admin["id"],),
+    )
+
+
+def test_admin_cannot_delete_admin_account(client, phase4_accounts):
+    admin = phase4_accounts["create"]("admin")
+    another_admin = phase4_accounts["create"]("admin")
+    admin_headers = _login(client, admin)
+
+    response = client.delete(
+        f"/api/admin/users/{another_admin['id']}",
+        headers=admin_headers,
+        json={"reason": "Test deletion of an admin."},
+    )
+
+    assert response.status_code == 403
+    assert db.query_one(
+        "SELECT id FROM users WHERE id = %s",
+        (another_admin["id"],),
+    ) is not None
 
 
 def test_report_rejects_oversized_and_non_image_photos(

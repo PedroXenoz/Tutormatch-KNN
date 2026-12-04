@@ -37,6 +37,7 @@ abstract class AdminRepository {
     required bool suspend,
     required String reason,
   });
+  Future<void> deleteUser(String id, {required String reason});
   Future<List<AuditEntry>> audit();
 }
 
@@ -185,6 +186,15 @@ class HttpAdminRepository implements AdminRepository {
       '/users/$id/status',
       body: {'status': suspend ? 'suspended' : 'active', 'reason': reason},
     );
+  }
+
+  @override
+  Future<void> deleteUser(String id, {required String reason}) async {
+    try {
+      await apiClient.delete('/api/admin/users/$id', data: {'reason': reason});
+    } on ApiFailure catch (error) {
+      throw AdminApiException(error.message, error.statusCode);
+    }
   }
 
   @override
@@ -391,6 +401,15 @@ class MockAdminRepository implements AdminRepository {
       createdAt: o.createdAt,
     );
     _log(suspend ? 'user.suspend' : 'user.restore', 'user', id, reason);
+    await _d(null);
+  }
+
+  @override
+  Future<void> deleteUser(String id, {required String reason}) async {
+    final index = _u.indexWhere((user) => user.id == id);
+    if (index < 0) return;
+    _u.removeAt(index);
+    _log('user.delete', 'user', id, reason);
     await _d(null);
   }
 
