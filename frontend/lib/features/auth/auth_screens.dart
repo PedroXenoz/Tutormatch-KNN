@@ -53,6 +53,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   String? _captchaToken;
   int _captchaResetVersion = 0;
   String? _error;
+  String? _errorCode;
 
   @override
   void initState() {
@@ -266,7 +267,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       await _openSecurityCheck();
       return;
     }
-    setState(() => _error = null);
+    setState(() {
+      _error = null;
+      _errorCode = null;
+    });
     try {
       await ref
           .read(authControllerProvider.notifier)
@@ -277,9 +281,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             captchaToken: _captchaToken,
           );
     } on ApiFailure catch (error) {
-      setState(() => _error = error.message);
+      setState(() {
+        _error = error.message;
+        _errorCode = error.code;
+      });
     } on FormatException catch (error) {
-      setState(() => _error = error.message);
+      setState(() {
+        _error = error.message;
+        _errorCode = null;
+      });
     } finally {
       if (mounted && _captchaEnabled) {
         setState(() {
@@ -288,6 +298,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         });
       }
     }
+  }
+
+  void _openEmailVerification() {
+    final email = _email.text.trim();
+    if (email.isEmpty) return;
+    context.go('/verify-email?email=${Uri.encodeQueryComponent(email)}');
   }
 
   @override
@@ -315,7 +331,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (auth.startupError != null) _InlineError(auth.startupError!),
-            if (_error != null) _InlineError(_error!),
+            if (_error != null) ...[
+              _InlineError(_error!),
+              if (_errorCode == 'EMAIL_NOT_VERIFIED')
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: _openEmailVerification,
+                    child: const Text('Verify email'),
+                  ),
+                ),
+            ],
             TextFormField(
               controller: _email,
               keyboardType: TextInputType.emailAddress,

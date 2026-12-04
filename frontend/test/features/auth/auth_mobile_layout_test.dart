@@ -8,8 +8,58 @@ import 'package:app/features/auth/security_verification_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 void main() {
+  testWidgets('unverified login can open the email verification screen', (
+    tester,
+  ) async {
+    final api = _TestApiClient();
+    addTearDown(api.close);
+    final router = GoRouter(
+      initialLocation: '/login',
+      routes: [
+        GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
+        GoRoute(
+          path: '/verify-email',
+          builder: (_, state) => VerifyEmailScreen(
+            email: state.uri.queryParameters['email'] ?? '',
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authControllerProvider.overrideWith(_UnverifiedAuthController.new),
+          apiClientProvider.overrideWithValue(api),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byType(TextFormField).at(0),
+      'unverified@example.com',
+    );
+    await tester.enterText(find.byType(TextFormField).at(1), 'Password123');
+    await tester.tap(find.widgetWithText(FilledButton, 'Log in'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Verify your email before logging in.'), findsOneWidget);
+    await tester.tap(find.text('Verify email'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(VerifyEmailScreen), findsOneWidget);
+    expect(
+      find.text('Enter the 6-digit code sent to unverified@example.com.'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('captcha opens in its own scrollable section', (tester) async {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1;
@@ -122,6 +172,22 @@ void main() {
 class _TestAuthController extends AuthController {
   @override
   AuthState build() => const AuthState(initialized: true);
+}
+
+class _UnverifiedAuthController extends _TestAuthController {
+  @override
+  Future<void> login({
+    required String email,
+    required String password,
+    required bool remember,
+    String? captchaToken,
+  }) async {
+    throw const ApiFailure(
+      message: 'Verify your email before logging in.',
+      statusCode: 403,
+      code: 'EMAIL_NOT_VERIFIED',
+    );
+  }
 }
 
 class _TestApiClient extends ApiClient {
