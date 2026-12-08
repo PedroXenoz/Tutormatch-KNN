@@ -169,6 +169,30 @@ class ApiClient {
     }
   }
 
+  Future<Map<String, dynamic>> uploadLegitimacyProof({
+    required Uint8List bytes,
+    required String fileName,
+    String caption = '',
+  }) async {
+    try {
+      final form = FormData.fromMap({
+        'photo': MultipartFile.fromBytes(bytes, filename: fileName),
+        if (caption.trim().isNotEmpty) 'caption': caption.trim(),
+      });
+      final response = await _dio.post<dynamic>(
+        '/api/me/legitimacy-proofs',
+        data: form,
+      );
+      return _asMap(response.data);
+    } on DioException catch (error) {
+      throw ApiFailure.fromDio(error);
+    }
+  }
+
+  Future<void> deleteLegitimacyProof(int proofId) async {
+    await delete('/api/me/legitimacy-proofs/$proofId');
+  }
+
   String resolveMediaUrl(String value) {
     final uri = Uri.tryParse(value);
     if (uri != null && uri.hasScheme) return value;

@@ -132,6 +132,9 @@ PHOTO_TYPES = {
 }
 MAX_PHOTO_BYTES = 10 * 1024 * 1024
 MAX_PHOTO_REQUEST_BYTES = MAX_PHOTO_BYTES + 1 * 1024 * 1024
+LEGITIMACY_PHOTO_MAX_BYTES = 5 * 1024 * 1024
+LEGITIMACY_PHOTO_MAX_COUNT = 6
+LEGITIMACY_CAPTION_MAX_LENGTH = 160
 
 REQUIRED_FIELD_MESSAGES = {
     "bio": "Write a short bio (at least 10 characters).",
@@ -286,6 +289,7 @@ report_storage_dir = Path(
 if not report_storage_dir.is_absolute():
     report_storage_dir = BASE_DIR / report_storage_dir
 app.config["REPORT_STORAGE_DIR"] = str(report_storage_dir.resolve())
+app.config["UPLOADS_DIR"] = str(_uploads_directory())
 app.register_blueprint(admin_bp)
 app.register_blueprint(verification_bp)
 CORS_ALLOWED_ORIGINS = _configured_cors_origins()
@@ -513,8 +517,8 @@ def send_password_reset(user):
         (user["id"], hash_reset_token(token), expires_at, get_client_ip()),
     )
 
-    base_url = os.getenv("APP_BASE_URL", "http://127.0.0.1:8080").rstrip("/")
-    reset_url = f"{base_url}/?reset_token={token}"
+    base_url = os.getenv("APP_BASE_URL", "http://localhost:8081").rstrip("/")
+    reset_url = f"{base_url}/#/reset-password?token={token}"
     sent = mailer.send_reset_email(
         user["email"],
         user["name"],
@@ -927,6 +931,13 @@ def get_profile_payload(user_id):
         "onboardingStep": profile["onboarding_step"],
         "onboardingCompleted": profile["onboarding_completed_at"] is not None,
         "verified": profile["verified_at"] is not None,
+        "legitimacyProofs": (
+            _legitimacy_proofs_by_profile_ids([profile["id"]]).get(
+                profile["id"], []
+            )
+            if user["role"] == "tutor"
+            else []
+        ),
         "securityQuestionsSet": has_security_questions(user["id"]),
         "createdAt": _datetime_text(profile["created_at"]),
         "updatedAt": _datetime_text(profile["updated_at"]),
@@ -1124,6 +1135,63 @@ def looks_like_image(data, mime):
     if mime == "image/webp":
         return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
     return False
+
+
+def _serialize_legitimacy_proof(row):
+    """Format one tutor legitimacy proof record for API responses."""
+    return {
+        "id": row["id"],
+        "imageUrl": f"/uploads/legitimacy/{row['image_key']}",
+        "caption": row.get("caption") or "",
+        "contentType": row["content_type"],
+        "fileSizeBytes": row["file_size_bytes"],
+        "createdAt": _datetime_text(row.get("created_at")),
+    }
+
+
+def _legitimacy_proofs_by_profile_ids(profile_ids):
+    """Batch-load tutor legitimacy proofs keyed by profile_id."""
+    if not profile_ids:
+        return {}
+    placeholders = ", ".join(["%s"] * len(profile_ids))
+    rows = db.query_all(
+        f"""
+        SELECT id, profile_id, image_key, content_type,
+               file_size_bytes, caption, created_at
+        FROM tutor_legitimacy_proofs
+        WHERE profile_id IN ({placeholders})
+        ORDER BY profile_id, id
+        """,
+        tuple(profile_ids),
+    )
+    grouped = {}
+    for row in rows:
+        grouped.setdefault(row["profile_id"], []).append(
+            _serialize_legitimacy_proof(row)
+        )
+    return grouped
+
+
+def _read_validated_image_upload(photo, max_bytes, size_message):
+    """Validate an uploaded picture file's MIME, size, and magic bytes."""
+    if not photo or not photo.filename:
+        return None, None, validation_error({"photo": "Choose an image file."})
+
+    mime = (photo.mimetype or "").lower()
+    if mime not in PHOTO_TYPES:
+        return None, None, validation_error({
+            "photo": "Use a JPG, PNG, or WebP image.",
+        })
+
+    data = photo.read(max_bytes + 1)
+    if not data or len(data) > max_bytes:
+        return None, None, validation_error({"photo": size_message})
+    if not looks_like_image(data, mime):
+        return None, None, validation_error({
+            "photo": "That file is not a valid image.",
+        })
+
+    return data, PHOTO_TYPES[mime], None
 
 
 # ============================================================
@@ -1522,6 +1590,12 @@ def _load_search_candidates(role):
                 "end": _time_text(row["end_time"]),
             })
 
+    proofs_by_profile = (
+        _legitimacy_proofs_by_profile_ids(profile_ids)
+        if role == "tutor"
+        else {}
+    )
+
     candidates = []
     for row in rows:
         candidates.append({
@@ -1534,6 +1608,7 @@ def _load_search_candidates(role):
             },
             "subjects": subjects_by_profile.get(row["id"], []),
             "availability": availability_by_profile.get(row["id"], []),
+            "legitimacyProofs": proofs_by_profile.get(row["id"], []),
         })
     return candidates
 
@@ -2002,6 +2077,7 @@ def _public_profile(candidate, viewer, distance_meters, include_private=False):
                 }
     if user["role"] == "tutor":
         profile["rateCentavos"] = row.get("rate_centavos")
+        profile["legitimacyProofs"] = candidate.get("legitimacyProofs", [])
     else:
         profile["budgetMinCentavos"] = row.get("budget_min_centavos")
         profile["budgetMaxCentavos"] = row.get("budget_max_centavos")
@@ -2570,8 +2646,10 @@ def video_files(filename):
 
 @app.get("/uploads/<path:filename>")
 def uploaded_files(filename):
-    """Serve uploaded profile photos from configured persistent storage."""
-    return send_from_directory(str(_uploads_directory()), filename)
+    """Serve uploaded profile photos and proof images from storage."""
+    return send_from_directory(
+        str(_uploads_directory()), filename, max_age=3600
+    )
 
 
 # ============================================================
@@ -4622,21 +4700,14 @@ def update_my_profile():
 def upload_my_photo():
     """Store an optional profile photo in uploads/avatars."""
     request.max_content_length = MAX_PHOTO_REQUEST_BYTES
-    photo = request.files.get("photo")
-    if not photo or not photo.filename:
-        return validation_error({"photo": "Choose an image file."})
+    data, extension, error = _read_validated_image_upload(
+        request.files.get("photo"),
+        MAX_PHOTO_BYTES,
+        "Keep the image at or under 10 MB.",
+    )
+    if error is not None:
+        return error
 
-    mime = (photo.mimetype or "").lower()
-    if mime not in PHOTO_TYPES:
-        return validation_error({"photo": "Use a JPG, PNG, or WebP image."})
-
-    data = photo.read(MAX_PHOTO_BYTES + 1)
-    if not data or len(data) > MAX_PHOTO_BYTES:
-        return validation_error({"photo": "Keep the image at or under 10 MB."})
-    if not looks_like_image(data, mime):
-        return validation_error({"photo": "That file is not a valid image."})
-
-    extension = PHOTO_TYPES[mime]
     filename = f"{request_auth['user_id']}-{secrets.token_hex(6)}.{extension}"
     avatar_dir = _uploads_directory() / "avatars"
     avatar_dir.mkdir(parents=True, exist_ok=True)
@@ -4687,6 +4758,143 @@ def upload_my_photo():
 
     log_event("profile_photo_updated", user_id=request_auth["user_id"])
     return jsonify({"photoUrl": photo_url}), 201
+
+
+@app.post("/api/me/legitimacy-proofs")
+@login_required
+def upload_my_legitimacy_proof():
+    """Store one tutor achievement or legitimacy picture (max 5 MB)."""
+    if request_auth["role"] != "tutor":
+        return json_error(
+            "FORBIDDEN",
+            "Only tutor accounts can upload proof of legitimacy.",
+            403,
+        )
+
+    request.max_content_length = (
+        LEGITIMACY_PHOTO_MAX_BYTES + REPORT_PHOTO_REQUEST_OVERHEAD
+    )
+    data, extension, error = _read_validated_image_upload(
+        request.files.get("photo"),
+        LEGITIMACY_PHOTO_MAX_BYTES,
+        "Keep the image at or under 5 MB.",
+    )
+    if error is not None:
+        return error
+
+    caption = str(request.form.get("caption") or "").strip()
+    if len(caption) > LEGITIMACY_CAPTION_MAX_LENGTH:
+        return validation_error({
+            "caption": (
+                f"Keep the caption under {LEGITIMACY_CAPTION_MAX_LENGTH} "
+                "characters."
+            ),
+        })
+
+    mime = next(
+        key for key, ext in PHOTO_TYPES.items() if ext == extension
+    )
+    image_key = f"{request_auth['user_id']}-{secrets.token_hex(8)}.{extension}"
+    legitimacy_dir = _uploads_directory() / "legitimacy"
+    legitimacy_dir.mkdir(parents=True, exist_ok=True)
+    image_path = legitimacy_dir / image_key
+
+    profile_found = False
+    too_many = False
+    created_row = None
+    try:
+        image_path.write_bytes(data)
+        with db.transaction() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT id
+                    FROM profiles
+                    WHERE user_id = %s
+                    FOR UPDATE
+                    """,
+                    (request_auth["user_id"],),
+                )
+                profile_row = cursor.fetchone()
+                if profile_row:
+                    profile_found = True
+                    cursor.execute(
+                        """
+                        SELECT COUNT(*) AS count
+                        FROM tutor_legitimacy_proofs
+                        WHERE profile_id = %s
+                        """,
+                        (profile_row["id"],),
+                    )
+                    if cursor.fetchone()["count"] >= LEGITIMACY_PHOTO_MAX_COUNT:
+                        too_many = True
+                    else:
+                        cursor.execute(
+                            """
+                            INSERT INTO tutor_legitimacy_proofs
+                                (profile_id, image_key, content_type,
+                                 file_size_bytes, caption)
+                            VALUES (%s, %s, %s, %s, %s)
+                            RETURNING id, profile_id, image_key, content_type,
+                                      file_size_bytes, caption, created_at
+                            """,
+                            (
+                                profile_row["id"],
+                                image_key,
+                                mime,
+                                len(data),
+                                caption or None,
+                            ),
+                        )
+                        created_row = cursor.fetchone()
+    finally:
+        if created_row is None:
+            image_path.unlink(missing_ok=True)
+
+    if not profile_found:
+        return json_error("NOT_FOUND", "Profile not found.", 404)
+    if too_many:
+        return validation_error({
+            "photo": f"You can upload up to {LEGITIMACY_PHOTO_MAX_COUNT} proof pictures.",
+        })
+
+    log_event("legitimacy_proof_added", user_id=request_auth["user_id"])
+    return jsonify({"proof": _serialize_legitimacy_proof(created_row)}), 201
+
+
+@app.delete("/api/me/legitimacy-proofs/<int:proof_id>")
+@login_required
+def delete_my_legitimacy_proof(proof_id):
+    """Remove one tutor legitimacy picture owned by the signed-in tutor."""
+    if request_auth["role"] != "tutor":
+        return json_error(
+            "FORBIDDEN",
+            "Only tutor accounts can remove proof of legitimacy.",
+            403,
+        )
+
+    with db.transaction() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                DELETE FROM tutor_legitimacy_proofs t
+                USING profiles p
+                WHERE t.id = %s
+                  AND t.profile_id = p.id
+                  AND p.user_id = %s
+                RETURNING t.id, t.image_key
+                """,
+                (proof_id, request_auth["user_id"]),
+            )
+            deleted = cursor.fetchone()
+    if not deleted:
+        return json_error("NOT_FOUND", "Proof picture not found.", 404)
+
+    image_key = deleted["image_key"]
+    if re.fullmatch(r"\d+-[a-f0-9]{16}\.(?:jpg|png|webp)", image_key):
+        (_uploads_directory() / "legitimacy" / image_key).unlink(missing_ok=True)
+    log_event("legitimacy_proof_removed", user_id=request_auth["user_id"])
+    return jsonify({"deletedId": proof_id})
 
 
 # ============================================================
@@ -4826,6 +5034,13 @@ def public_profile(profile_id):
             for slot in availability_rows
             if 1 <= slot["day_of_week"] <= 7
         ],
+        "legitimacyProofs": (
+            _legitimacy_proofs_by_profile_ids([profile_id_value]).get(
+                profile_id_value, []
+            )
+            if row["account_role"] == "tutor"
+            else []
+        ),
     }
     _user, viewer = _viewer_profile(request_auth["user_id"])
     distance = _distance_meters(viewer, row)

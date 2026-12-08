@@ -8,6 +8,7 @@ import '../../core/network/api_client.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/app_widgets.dart';
+import 'legitimacy_proof_widgets.dart';
 import 'tutor_verification_card.dart';
 
 const _days = <String, String>{
@@ -88,6 +89,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
   final Map<String, String> _selectedSubjects = {};
   final Set<String> _styleTags = {};
   final Set<String> _goalTags = {};
+  List<Map<String, dynamic>> _legitimacyProofs = const [];
 
   @override
   void initState() {
@@ -185,6 +187,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
       _goalTags
         ..clear()
         ..addAll(_stringList(profile['goalTags']));
+      _legitimacyProofs = parseLegitimacyProofs(profile['legitimacyProofs']);
       _subjects = _mapList(responses[1]['subjects']);
       _subjectResults = _subjects;
       _levels = _mapList(responses[2]['levels']);
@@ -284,8 +287,10 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
         await ref.read(authControllerProvider.notifier).completeOnboarding();
         if (mounted) context.go('/app');
       } else if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Profile saved.')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Profile saved.')));
+        context.go('/app/profile');
       }
     } on ApiFailure catch (error) {
       setState(() => _error = error.message);
@@ -370,6 +375,14 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
                               !widget.onboarding) ...[
                             const SizedBox(height: 18),
                             const TutorVerificationCard(),
+                          ],
+                          if (_profileRole == 'tutor') ...[
+                            const SizedBox(height: 18),
+                            LegitimacyProofEditorCard(
+                              proofs: _legitimacyProofs,
+                              onChanged: (proofs) =>
+                                  setState(() => _legitimacyProofs = proofs),
+                            ),
                           ],
                           const SizedBox(height: 18),
                           const SectionHeading('About you'),
@@ -683,6 +696,9 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
       backgroundImage: imageUrl == null || imageUrl.isEmpty
           ? null
           : NetworkImage(ref.read(apiClientProvider).resolveMediaUrl(imageUrl)),
+      onBackgroundImageError: imageUrl == null || imageUrl.isEmpty
+          ? null
+          : (_, _) {},
       child: imageUrl == null || imageUrl.isEmpty
           ? const Icon(Icons.person_outline, size: 32)
           : null,

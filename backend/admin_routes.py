@@ -611,8 +611,33 @@ def delete_user(user_id):
             )
             evidence_keys = [row["evidence_key"] for row in cursor.fetchall()]
 
+            cursor.execute(
+                """
+                SELECT t.image_key
+                FROM tutor_legitimacy_proofs t
+                JOIN profiles p ON p.id = t.profile_id
+                WHERE p.user_id = %s
+                """,
+                (user_id,),
+            )
+            legitimacy_keys = [row["image_key"] for row in cursor.fetchall()]
+
             _audit(cursor, "user.delete", "user", user_id, reason)
             cursor.execute("DELETE FROM users WHERE id = %s", (user_id,))
+
+    uploads_dir = Path(
+        current_app.config.get("UPLOADS_DIR")
+        or (Path(current_app.root_path) / "uploads")
+    )
+    for image_key in legitimacy_keys:
+        if re.fullmatch(r"\d+-[a-f0-9]{16}\.(?:jpg|png|webp)", image_key):
+            try:
+                (uploads_dir / "legitimacy" / image_key).unlink(missing_ok=True)
+            except OSError:
+                current_app.logger.exception(
+                    "Failed to remove legitimacy proof for deleted user %s",
+                    user_id,
+                )
 
     storage_dir = Path(current_app.config["REPORT_STORAGE_DIR"])
     for evidence_key in evidence_keys:

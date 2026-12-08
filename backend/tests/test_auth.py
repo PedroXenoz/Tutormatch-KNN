@@ -430,3 +430,30 @@ def test_login_lockout_tiers_and_full_lock_counter_reset(
     )
     assert reset["failed_attempts"] == 1
     assert reset["locked_until"] is None
+
+
+def test_forgot_password_email_uses_flutter_reset_route(
+    client,
+    make_user,
+    monkeypatch,
+):
+    sent_urls = []
+    user = make_user()
+    monkeypatch.setenv("APP_BASE_URL", "https://tutormatch-web.onrender.com/")
+    monkeypatch.setattr(
+        flask_app.mailer,
+        "send_reset_email",
+        lambda recipient, name, reset_url, expires: sent_urls.append(reset_url) or True,
+    )
+
+    response = client.post(
+        "/api/auth/forgot-password",
+        json={"email": user["email"]},
+        environ_overrides={"REMOTE_ADDR": _client_ip()},
+    )
+
+    assert response.status_code == 202
+    assert len(sent_urls) == 1
+    assert sent_urls[0].startswith(
+        "https://tutormatch-web.onrender.com/#/reset-password?token="
+    )

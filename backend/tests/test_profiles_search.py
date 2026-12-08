@@ -505,3 +505,106 @@ def test_style_and_goal_reasons_use_deterministic_tag_order():
     assert score == 1
     assert style_common == ["discussion", "visual"]
     assert goal_common == ["exam_prep", "grades"]
+
+
+def test_tutor_legitimacy_proofs_upload_search_view_and_delete(
+    client,
+    monkeypatch,
+    phase3_profiles,
+    tmp_path,
+):
+    student = phase3_profiles["create"]("student")
+    tutor = phase3_profiles["create"]("tutor")
+    student_headers = _auth_headers(client, student["email"])
+    tutor_headers = _auth_headers(client, tutor["email"])
+    storage_dir = tmp_path / "legitimacy-uploads"
+    monkeypatch.setenv("UPLOADS_DIR", str(storage_dir))
+
+    forbidden = client.post(
+        "/api/me/legitimacy-proofs",
+        headers=student_headers,
+        data={"photo": (io.BytesIO(_PNG), "cert.png")},
+        content_type="multipart/form-data",
+    )
+    assert forbidden.status_code == 403
+
+    bad_type = client.post(
+        "/api/me/legitimacy-proofs",
+        headers=tutor_headers,
+        data={"photo": (io.BytesIO(b"%PDF-1.4"), "cert.pdf", "application/pdf")},
+        content_type="multipart/form-data",
+    )
+    assert bad_type.status_code == 400
+    assert bad_type.get_json()["error"]["fields"]["photo"] == (
+        "Use a JPG, PNG, or WebP image."
+    )
+
+    oversized = client.post(
+        "/api/me/legitimacy-proofs",
+        headers=tutor_headers,
+        data={
+            "photo": (
+                io.BytesIO(_PNG + b"x" * (5 * 1024 * 1024)),
+                "big.png",
+            )
+        },
+        content_type="multipart/form-data",
+    )
+    assert oversized.status_code == 400
+    assert oversized.get_json()["error"]["fields"]["photo"] == (
+        "Keep the image at or under 5 MB."
+    )
+
+    at_limit_data = _PNG + b"x" * (5 * 1024 * 1024 - len(_PNG))
+    uploaded = client.post(
+        "/api/me/legitimacy-proofs",
+        headers=tutor_headers,
+        data={
+            "photo": (io.BytesIO(at_limit_data), "award.png"),
+            "caption": "Dean's Lister Certificate",
+        },
+        content_type="multipart/form-data",
+    )
+    assert uploaded.status_code == 201
+    proof = uploaded.get_json()["proof"]
+    assert proof["caption"] == "Dean's Lister Certificate"
+    assert proof["fileSizeBytes"] == 5 * 1024 * 1024
+    assert proof["imageUrl"].startswith("/uploads/legitimacy/")
+    assert client.get(proof["imageUrl"]).data == at_limit_data
+
+    search = client.get(
+        "/api/search/tutors",
+        query_string={"subject": phase3_profiles["subject_id"]},
+        headers=student_headers,
+    )
+    assert search.status_code == 200
+    tutor_item = next(
+        item
+        for item in search.get_json()["results"]
+        if item["profile"]["id"] == tutor["profile_id"]
+    )
+    assert len(tutor_item["profile"]["legitimacyProofs"]) == 1
+    assert tutor_item["profile"]["legitimacyProofs"][0]["id"] == proof["id"]
+
+    public_view = client.get(
+        f"/api/profiles/{tutor['profile_id']}",
+        headers=student_headers,
+    )
+    assert public_view.status_code == 200
+    assert len(public_view.get_json()["profile"]["legitimacyProofs"]) == 1
+
+    removed = client.delete(
+        f"/api/me/legitimacy-proofs/{proof['id']}",
+        headers=tutor_headers,
+    )
+    assert removed.status_code == 200
+    assert removed.get_json()["deletedId"] == proof["id"]
+    stored_file = storage_dir / "legitimacy" / proof["imageUrl"].rsplit("/", 1)[1]
+    assert not stored_file.exists()
+
+    after_delete = client.get(
+        f"/api/profiles/{tutor['profile_id']}",
+        headers=student_headers,
+    )
+    assert after_delete.status_code == 200
+    assert after_delete.get_json()["profile"]["legitimacyProofs"] == []

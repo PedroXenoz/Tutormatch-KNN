@@ -6,6 +6,7 @@ import '../../core/network/api_client.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/app_widgets.dart';
+import '../profile/legitimacy_proof_widgets.dart';
 
 const _weekdays = <String, String>{
   'mon': 'Mon',
@@ -556,6 +557,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         ? (match['knnDistance'] as num).toDouble()
         : null;
     final photo = profile['photoUrl']?.toString();
+    final legitimacyProofs = parseLegitimacyProofs(profile['legitimacyProofs']);
     final id = profile['id'];
     final impressionId = int.tryParse(item['impressionId']?.toString() ?? '');
     final feedback = item['isGoodMatch'] is bool
@@ -673,6 +675,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                       ),
                   ],
                 ),
+              ],
+              if (legitimacyProofs.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                _SearchProofStrip(proofs: legitimacyProofs),
               ],
               const SizedBox(height: 8),
               LayoutBuilder(
@@ -1022,12 +1028,98 @@ class _Avatar extends StatelessWidget {
       backgroundImage: url == null || url.isEmpty
           ? null
           : NetworkImage(api.resolveMediaUrl(url)),
+      onBackgroundImageError: url == null || url.isEmpty ? null : (_, _) {},
       child: url == null || url.isEmpty
           ? Text(
               name.isEmpty ? '?' : name.characters.first.toUpperCase(),
               style: const TextStyle(fontWeight: FontWeight.w700),
             )
           : null,
+    );
+  }
+}
+
+class _SearchProofStrip extends ConsumerWidget {
+  const _SearchProofStrip({required this.proofs});
+
+  final List<Map<String, dynamic>> proofs;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final api = ref.read(apiClientProvider);
+    final label = proofs.length == 1
+        ? '1 proof of legitimacy photo'
+        : '${proofs.length} proof of legitimacy photos';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(
+              Icons.fact_check_outlined,
+              size: 16,
+              color: context.appPalette.success,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        SizedBox(
+          height: 54,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: proofs.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (context, index) {
+              final proof = proofs[index];
+              final resolvedUrl = api.resolveMediaUrl(
+                proof['imageUrl']?.toString() ?? '',
+              );
+              final caption = proof['caption']?.toString() ?? '';
+              return Tooltip(
+                message: caption.isNotEmpty ? caption : 'View proof picture',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: resolvedUrl.isEmpty
+                      ? null
+                      : () => showLegitimacyProofViewer(
+                          context,
+                          resolvedUrl: resolvedUrl,
+                          caption: caption,
+                        ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: SizedBox(
+                      width: 72,
+                      height: 54,
+                      child: Image.network(
+                        resolvedUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) =>
+                            ColoredBox(
+                              color: context.appPalette.creamSoft,
+                              child: const Center(
+                                child: Icon(
+                                  Icons.broken_image_outlined,
+                                  size: 18,
+                                ),
+                              ),
+                            ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }

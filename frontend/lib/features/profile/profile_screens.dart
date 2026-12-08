@@ -7,6 +7,7 @@ import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../safety/safety_widgets.dart';
+import 'legitimacy_proof_widgets.dart';
 
 class PublicProfileScreen extends ConsumerStatefulWidget {
   const PublicProfileScreen({required this.profileId, super.key});
@@ -27,6 +28,14 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant PublicProfileScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.profileId != widget.profileId) {
+      _load();
+    }
   }
 
   Future<void> _load() async {
@@ -107,6 +116,13 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
                       '${slot['start'] ?? ''}–${slot['end'] ?? ''}',
                     ),
                   ),
+                if (profile['role'] == 'tutor') ...[
+                  const SizedBox(height: 16),
+                  const SectionHeading('Proof of legitimacy'),
+                  LegitimacyProofGallery(
+                    proofs: parseLegitimacyProofs(profile['legitimacyProofs']),
+                  ),
+                ],
                 const SizedBox(height: 18),
                 FilledButton.icon(
                   onPressed: () => _showRequestSheet(context, profile),
@@ -187,6 +203,9 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
               backgroundImage: photo == null || photo.isEmpty
                   ? null
                   : NetworkImage(api.resolveMediaUrl(photo)),
+              onBackgroundImageError: photo == null || photo.isEmpty
+                  ? null
+                  : (_, _) {},
               child: photo == null || photo.isEmpty
                   ? Text(name.substring(0, 1).toUpperCase())
                   : null,
@@ -400,6 +419,15 @@ class _MyProfileScreenState extends ConsumerState<MyProfileScreen> {
                 const SizedBox(height: 16),
                 const SectionHeading('About me'),
                 Text(profile['bio']?.toString() ?? 'Add a short bio.'),
+                if (profile['role'] == 'tutor') ...[
+                  const SizedBox(height: 16),
+                  const SectionHeading('Proof of legitimacy'),
+                  LegitimacyProofGallery(
+                    proofs: parseLegitimacyProofs(profile['legitimacyProofs']),
+                    emptyText:
+                        'Add proof pictures in Edit profile so students can check your achievements.',
+                  ),
+                ],
                 const SizedBox(height: 16),
                 const SectionHeading('Location and privacy'),
                 Text(
@@ -452,6 +480,9 @@ class _OwnerHeader extends ConsumerWidget {
               : NetworkImage(
                   ref.read(apiClientProvider).resolveMediaUrl(photo),
                 ),
+          onBackgroundImageError: photo == null || photo.isEmpty
+              ? null
+              : (_, _) {},
           child: photo == null || photo.isEmpty
               ? Text(name.substring(0, 1).toUpperCase())
               : null,
